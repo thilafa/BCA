@@ -61,6 +61,15 @@ describe('the YOU LEFT card (spec §4)', () => {
     expect(within(check).getByRole('button', { name: 'CONFIRM & NEXT' })).toBeInTheDocument()
   })
 
+  it('offers no DONE when nothing there can be recorded now (cargo not aboard yet): PARTIAL and NOT DONE only (SA-R15)', () => {
+    const [pick, drop] = planView().stops
+    const stops = [{ ...pick!, locationId: 'everus', picks: [] , drops: [line({ objectiveId: 'C1:0', scu: 16, boxes: [16] })] }, drop!]
+    mock({ plan: planView({ stops, nextStop: stops[0]! }) }, { departures: [{ place: 'everus', at: AT, scu: 16, since: null }] })
+    route()
+    const card = screen.getByRole('alert', { name: 'YOU LEFT EVERUS HARBOR' })
+    expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['PARTIAL', 'NOT DONE'])
+  })
+
   it('is hidden once the plan has no work left there', () => {
     mock({}, { departures: [{ place: 'everus', at: AT, scu: 64, since: null }] })
     route()
@@ -81,13 +90,26 @@ describe('the FINISH check on Route (spec §3.1)', () => {
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
 
-  it('a stop another device finished first (STOP ALREADY DONE) closes quietly, no red banner', async () => {
+  it('STOP ALREADY DONE for a visit really finished (another device first) closes quietly, no red banner', async () => {
+    let answer: (r: { ok: false; error: string }) => void = () => {}
+    const api = mock({ sendBatch: vi.fn(() => new Promise((resolve) => (answer = resolve))) as never })
+    const view = render(<RouteScreen onOpenManifest={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DONE AS PLANNED' }))
+    // the other device's snapshot arrives first: this visit is finished
+    vi.mocked(useBca).mockReturnValue({ ...api, state: { ...api.state!, run: { id: 'r', startedAt: AT, stops: [], contractIds: ['C1'], doneStops: ['tressler#1'] } } })
+    view.rerender(<RouteScreen onOpenManifest={() => {}} />)
+    answer({ ok: false, error: '3: STOP ALREADY DONE' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull())
+    expect(screen.queryByText(/STOP ALREADY DONE/)).toBeNull()
+  })
+
+  it('STOP ALREADY DONE for a visit nobody finished is shown, never swallowed (SA-R14)', async () => {
     mock({ sendBatch: vi.fn().mockResolvedValue({ ok: false, error: '3: STOP ALREADY DONE' }) })
     route()
     fireEvent.click(screen.getByRole('button', { name: 'STOP DONE' }))
     fireEvent.click(screen.getByRole('button', { name: 'DONE AS PLANNED' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull())
-    expect(screen.queryByText(/STOP ALREADY DONE/)).toBeNull()
+    expect(await screen.findByText('3: STOP ALREADY DONE')).toBeInTheDocument()
   })
 })
 

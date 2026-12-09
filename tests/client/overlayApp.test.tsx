@@ -157,6 +157,61 @@ describe('OverlayApp', () => {
     expect(api.sendBatch).not.toHaveBeenCalled()
   })
 
+  it('presses while the overlay is hidden neither move the card nor reach the check (SA-R18)', () => {
+    const api = mockBca({ overlay: { hidden: true } })
+    const { rerender } = render(<OverlayApp />)
+    const at = (ticks: number, hidden: boolean): void => {
+      vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden, ticks } })
+      rerender(<OverlayApp />)
+    }
+    at(5, true)
+    at(5, false)
+    expect(within(card()).getByText('1 / 3')).toBeTruthy()
+    expect(api.sendBatch).not.toHaveBeenCalled()
+  })
+
+  it('a press past the check more than five seconds later asks again instead of recording (SA-R18)', () => {
+    vi.useFakeTimers()
+    try {
+      const api = mockBca()
+      const { rerender } = render(<OverlayApp />)
+      const at = (ticks: number): void => {
+        vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks } })
+        rerender(<OverlayApp />)
+      }
+      at(3)
+      vi.advanceTimersByTime(6000)
+      at(4)
+      expect(api.sendBatch).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1100)
+      at(5)
+      expect(api.sendBatch).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a stop with an estimate is not recorded from the overlay: the check says to finish on Route or Hold (SA-R18)', () => {
+    vi.useFakeTimers()
+    try {
+      const base = everusPlan()
+      const stops = [{ ...base.stops[0]!, picks: base.stops[0]!.picks.map((l) => ({ ...l, estimated: true })) }, ...base.stops.slice(1)]
+      const api = mockBca({ plan: { ...base, stops, nextStop: stops[0]! } })
+      const { rerender } = render(<OverlayApp />)
+      const at = (ticks: number): void => {
+        vi.mocked(useBca).mockReturnValue({ ...api, overlay: { mode: 'playing', hidden: false, ticks } })
+        rerender(<OverlayApp />)
+      }
+      at(3)
+      expect(within(card()).getByRole('dialog', { name: 'STOP DONE' })).toHaveTextContent('FINISH ON ROUTE OR HOLD')
+      vi.advanceTimersByTime(1500)
+      at(4)
+      expect(api.sendBatch).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('F7 before the first step stays on it', () => {
     const api = mockBca()
     const { rerender } = render(<OverlayApp />)

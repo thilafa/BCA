@@ -7,7 +7,8 @@ import { buildPlan, type PlanStop } from '@core/plan/buildPlan'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 import { objective } from '../builders'
 import { allChecked, stopCompleteCommands, type StopContext } from '../../src/client/components/hold/holdModel'
-import { stopDoneCommands } from '../../src/client/components/route/routeModel'
+/** STOP COMPLETE with every box checked (the old routeModel helper, kept here for these tests) */
+const stopDoneCommands = (step: HoldStep, stop: PlanStop, context: StopContext): Command[] => stopCompleteCommands(step, stop, allChecked(step), stop.locationId, context)
 
 // synthetic world: three stations on a line and a ship with one 2x16x2 bay (exit at z = 0)
 const GM = 1e9

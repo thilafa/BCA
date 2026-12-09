@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { logHints, logNotes, type LogHint } from '@core/log/stopConfirm'
 import { ALREADY_CONFIRMED, STOP_ALREADY_DONE } from '@core/model/commands'
 import { commodityCodes } from '@core/model/commodityCodes'
@@ -24,7 +24,7 @@ import { StartRow } from '../components/route/StartRow'
 import { NOTHING_TO_RECORD_HERE, StopDonePanel } from '../components/route/StopDonePanel'
 import { StopList } from '../components/route/StopList'
 import { DepartureCards, LeftAtLines, UndoButton, UndoNotice, useUndo } from '../components/route/StopAdvance'
-import { leftAtLines, openDepartures, type OpenDeparture } from '../components/route/stopAdvanceModel'
+import { finishedAlready, leftAtLines, openDepartures, type OpenDeparture } from '../components/route/stopAdvanceModel'
 import { SystemChart } from '../components/route/SystemChart'
 
 export interface RouteScreenProps {
@@ -37,6 +37,8 @@ export interface RouteScreenProps {
 }
 
 const ignoreShowInHold = (): void => {}
+/** under FINISH <STOP>? when a reorder opened it (SA-R19) */
+export const REORDER_SCOPE = 'MOVING IT DOWN THE ROUTE · SKIP MOVES IT WITHOUT RECORDING'
 
 /** the STOP DONE panel: the whole next stop or a GAME LOG line's part, opened on its summary or its ADJUST SCU list */
 interface StopDoneOpen {
@@ -46,6 +48,8 @@ interface StopDoneOpen {
   at: string
   /** a departure card's stop (PARTIAL): that plan stop, which need not be next; absent: the next stop */
   index?: number
+  /** a reorder that moves the next stop away (owner, 2026-12-08): SKIP applies it without recording; absent: none */
+  pendingOrder?: string[]
 }
 
 export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, onAddContract }: RouteScreenProps): React.JSX.Element {
@@ -95,6 +99,9 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
   useEffect(() => setStopDoneOpen((open) => (open && open.index === undefined && open.at !== nextAt ? null : open)), [nextAt])
   // UNDO here as on the Manifest (spec §3.3): a refusal in the error banner, NOTHING TO UNDO as a passing notice
   const undoing = useUndo(undo, setError)
+  // the state as the latest snapshot has it, read when an ack comes back (SA-R14)
+  const latest = useRef(state)
+  latest.current = state
   // NOT ROUTED: DISMISS hides it on this device until the objectives or their reasons change
   const unroutedNow = state && plan ? unroutedObjectives(plan, state) : []
   // NOT IN ROUTE: cargo that fits but the route leaves out (RRF-R6); DISMISS holds until it changes
@@ -215,7 +222,7 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
         done()
         return r
       }
-      if (r.error?.endsWith(ALREADY_CONFIRMED) || r.error?.endsWith(STOP_ALREADY_DONE)) {
+      if (r.error?.endsWith(ALREADY_CONFIRMED) || (r.error?.endsWith(STOP_ALREADY_DONE) && finishedAlready(batch, latest.current))) {
         done()
         return { ok: true }
       }
@@ -235,10 +242,13 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
     setError(null)
     setStopDoneOpen({ scope, adjust, at: next.locationId })
   }
-  // SKIP: nothing recorded; the view moves on to the stop after it (the map and the list select it)
+  // SKIP: nothing recorded; the view moves on to the stop after it (the map and the list select it), or the reorder that
+  // opened the check is applied as it was asked (SA-R19)
   const skipStop = (): void => {
     const following = panelIndex + 1
+    const order = stopDoneOpen?.pendingOrder
     setStopDoneOpen(null)
+    if (order) return void setOrder(order)
     if (webgl && plan.stops[following]) map.selectFromList(following + 1)
   }
   // the YOU LEFT cards (spec §4): DONE records that stop as planned (by amount off the next stop), START untouched
@@ -252,6 +262,19 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
   const departureNotDone = (d: OpenDeparture): void =>
     void run(() => send({ type: 'departure.dismiss', origin: 'user', place: d.place }), 'The server rejected the answer')
   const nameOf = (id: string): string => locationById.get(id)?.name ?? id
+  /**
+   * Reordering on Route (drag, ▲ ▼): moving the next stop away from the head of the route is advancing past it, so it asks
+   * FINISH <STOP>? first (owner, 2026-12-08; SA-R19); SKIP moves it as asked, without recording. Any other reorder applies.
+   */
+  const reorderStops = (from: number, to: number): void => {
+    const order = reorderedLocationIds(plan, from, to)
+    if (next !== null && order[0] !== next.locationId) {
+      setError(null)
+      setStopDoneOpen({ scope: null, adjust: false, at: next.locationId, pendingOrder: order })
+      return
+    }
+    void setOrder(order)
+  }
   const scopeText = (hint: LogHint): string => `GAME LOG: ${hint.side === 'pickup' ? 'PICKUP' : 'DROP-OFF'} · ${hint.title}`
   const panelKey = stopDoneOpen && panelStop ? `${panelStop.locationId}|${panelIndex}|${stopDoneOpen.scope?.keys.join(',') ?? ''}|${stopDoneOpen.adjust}` : ''
   // the panel shows: the whole stop always has its summary; a GAME LOG part needs a row of its own
@@ -282,7 +305,7 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
               <StopDonePanel
                 key={panelKey}
                 place={nameOf(panelStop.locationId)}
-                scopeText={stopDoneOpen.scope ? scopeText(stopDoneOpen.scope) : null}
+                scopeText={stopDoneOpen.scope ? scopeText(stopDoneOpen.scope) : stopDoneOpen.pendingOrder ? REORDER_SCOPE : null}
                 rows={panelRows}
                 startAdjusting={stopDoneOpen.adjust}
                 busy={busy}
@@ -405,7 +428,7 @@ export function RouteScreen({ onOpenManifest, onShowInHold = ignoreShowInHold, o
                 selectedIndex={webgl && map.selectedStop !== null ? map.selectedStop - 1 : null}
                 unplaced={webgl ? map.model.unplaced : undefined}
                 onSelect={webgl ? (i) => map.selectFromList(i + 1) : undefined}
-                onReorder={(from, to) => void setOrder(reorderedLocationIds(plan, from, to))}
+                onReorder={reorderStops}
                 logHints={hints}
                 onConfirmHint={(hint) => openStopDone(hint)}
                 busy={busy}

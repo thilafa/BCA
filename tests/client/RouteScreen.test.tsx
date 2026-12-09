@@ -262,10 +262,15 @@ describe('RouteScreen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('delivered more than is aboard')
   })
 
-  it('moving a card down sends the reordered location ids', async () => {
+  it('moving the next stop down asks FINISH first (SA-R19); SKIP sends the reordered location ids, recording nothing', async () => {
     const api = mockBca()
     render(<RouteScreen onOpenManifest={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Move stop 1 down' }))
+    expect(api.send).not.toHaveBeenCalled()
+    const check = screen.getByRole('dialog', { name: 'STOP DONE' })
+    expect(check).toHaveTextContent('FINISH PORT TRESSLER?')
+    fireEvent.click(within(check).getByRole('button', { name: 'SKIP' }))
+    expect(api.sendBatch).not.toHaveBeenCalled()
     expect(api.send).toHaveBeenCalledWith({ type: 'route.setManualOrder', origin: 'user', order: ['seraphim', 'tressler'] })
     await screen.findByRole('button', { name: 'STOP DONE' })
   })
@@ -286,7 +291,8 @@ describe('RouteScreen', () => {
   it('shows the server text when a reorder is rejected', async () => {
     mockBca({ send: vi.fn().mockResolvedValue({ ok: false, error: 'order is invalid' }) })
     render(<RouteScreen onOpenManifest={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Move stop 1 down' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move stop 2 up' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'STOP DONE' })).getByRole('button', { name: 'SKIP' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('order is invalid')
   })
 

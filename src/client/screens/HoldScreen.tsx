@@ -43,7 +43,7 @@ import { StopHeader } from '../components/hold/StopHeader'
 import { arrivalOf, blockedStops, boxInfo, holdCargo, holdLegend, nextDrop, unplacedOf, type BoxInfo } from '../components/hold/stopView'
 import { activeContracts, messageOf } from '../components/manifest/manifestModel'
 import { DepartureCards, LeftAtLines, UndoButton, UndoNotice, useUndo } from '../components/route/StopAdvance'
-import { leftAtLines, openDepartures, type OpenDeparture } from '../components/route/stopAdvanceModel'
+import { finishedAlready, leftAtLines, openDepartures, type OpenDeparture } from '../components/route/stopAdvanceModel'
 import { NOTHING_TO_RECORD_HERE, StopDonePanel } from '../components/route/StopDonePanel'
 import { overlayScene, overlaySteps } from '../overlay/overlayModel'
 import { STOP_ALREADY_DONE, type Command } from '@core/model/commands'
@@ -67,6 +67,8 @@ export const CAMERA_NOT_SHARED = 'CAMERA ANGLE NOT SHARED'
 /** shown when the server refuses NEXT STOP on a held stop without saying why */
 export const HELD_NOT_RELEASED = 'HELD STOP NOT RELEASED'
 
+/** ▶ during the wait after a confirm: ignored, never a preview of the next stop (SA-R9) */
+const ignoreFinish = (): void => {}
 /** how long STOP COMPLETE and ▶ wait after a confirm (SA-R9) */
 export const DISARM_MS = 1500
 /** how long after the FINISH check opens on the Hold its actions answer (SA-R9) */
@@ -204,6 +206,9 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   const [error, setError] = useState<string | null>(null)
   // UNDO here as on the Manifest (spec §3.3)
   const undoing = useUndo(undo, setError)
+  // the state as the latest snapshot has it, read when an ack comes back (SA-R14)
+  const latest = useRef(state)
+  latest.current = state
   /** the last camera error put in the banner: a camera turn that goes through clears that one only */
   const cameraError = useRef<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -392,7 +397,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
     focus.setPin(null)
     void run(async () => {
       const r = await sendBatch(batch)
-      const done = r.ok || (r.error?.endsWith(STOP_ALREADY_DONE) ?? false)
+      const done = r.ok || ((r.error?.endsWith(STOP_ALREADY_DONE) ?? false) && finishedAlready(batch, latest.current))
       if (done) {
         // the next stop starts with every row ticked and nothing typed; STOP COMPLETE and ▶ wait a moment (SA-R9)
         setFinish(null)
@@ -550,7 +555,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
           locationById={locationById}
           heldAt={heldStop?.locationId ?? null}
           // ▶ on the next stop is STOP DONE behind the FINISH check (spec §3.1); a held stop was recorded already
-          onFinish={heldStop || disarmed ? undefined : complete}
+          onFinish={heldStop ? undefined : disarmed ? ignoreFinish : complete}
           onSelect={(i) => {
             setOffset(i - nextIndex)
             setError(null)

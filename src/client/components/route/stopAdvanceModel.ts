@@ -1,8 +1,10 @@
 // Stop advance (spec 2026-12-08) on Route and Hold: the open departure cards, the LEFT AT lines and the FINISH
 // check's batch. Pure.
+import { workableScu } from '@core/log/departure'
+import type { Command } from '@core/model/commands'
 import type { Departure, AppState } from '@core/model/types'
 import type { PlanView } from '@core/plan/buildPlan'
-import { stopScu, visitPlace } from '@core/plan/stopVisit'
+import { liveCard, stopScu, visitPlace } from '@core/plan/stopVisit'
 
 /** a departure card to show: the place left with work still pending in the plan, at its plan stop */
 export interface OpenDeparture extends Departure {
@@ -10,15 +12,31 @@ export interface OpenDeparture extends Departure {
   index: number
   /** the SCU still pending there now */
   pending: number
+  /** of it, what can be recorded there now (SA-R15): 0 offers no DONE, only PARTIAL and NOT DONE */
+  workable: number
 }
 
-/** The departure cards still open: one per place left whose plan still has work there (else it is stale and hidden). */
-export function openDepartures(state: Pick<AppState, 'departures'>, plan: Pick<PlanView, 'stops'>): OpenDeparture[] {
+/**
+ * The departure cards still open: one per place left whose plan still has work there and whose stay is not over (the
+ * ship placed back there since); else it is stale and hidden (SA-R16).
+ */
+export function openDepartures(state: Pick<AppState, 'departures' | 'aboard' | 'currentLocation' | 'currentLocationSet'>, plan: Pick<PlanView, 'stops'>): OpenDeparture[] {
   return (state.departures ?? []).flatMap((d) => {
     const index = plan.stops.findIndex((s) => s.locationId === d.place)
-    const pending = index >= 0 ? stopScu(plan.stops[index]!) : 0
-    return pending > 0 ? [{ ...d, index, pending }] : []
+    const stop = plan.stops[index]
+    const pending = stop ? stopScu(stop) : 0
+    if (pending <= 0 || !liveCard(state, d)) return []
+    return [{ ...d, index, pending, workable: workableScu(state, stop!) }]
   })
+}
+
+/**
+ * A refused STOP ALREADY DONE is nothing wrong only when the visit this batch finishes really is finished now (another
+ * device was first); any other refusal is shown (SA-R14).
+ */
+export function finishedAlready(batch: readonly Command[], state: Pick<AppState, 'run'> | null): boolean {
+  const done = batch.find((c) => c.type === 'stop.done')
+  return done?.type === 'stop.done' && (state?.run?.doneStops ?? []).includes(done.id)
 }
 
 /** `YOU LEFT CHECKMATE` and `459 SCU NOT RECORDED` */

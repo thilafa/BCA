@@ -38,9 +38,12 @@ export function DepartureCards({ departures, nameOf, busy, onDone, onPartial, on
               <span className="banner-note">{text.note}</span>
             </span>
             <span className="departure-actions">
-              <button type="button" className="primary touch-target" disabled={busy} onClick={() => onDone(d)}>
-                DONE
-              </button>
+              {/* only work that can be done there now is recorded by DONE; else PARTIAL / NOT DONE (SA-R15) */}
+              {d.workable > 0 && (
+                <button type="button" className="primary touch-target" disabled={busy} onClick={() => onDone(d)}>
+                  DONE
+                </button>
+              )}
               <button type="button" className="touch-target" disabled={busy} onClick={() => onPartial(d)}>
                 PARTIAL
               </button>

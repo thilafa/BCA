@@ -648,7 +648,10 @@ describe('HoldScreen', () => {
     await stopComplete()
     expect(api.sendBatch).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByRole('button', { name: /STOP COMPLETE/ })).toBeDisabled())
-    expect(screen.queryByRole('button', { name: 'Finish this stop' })).toBeNull()
+    // ▶ is ignored during the wait: no check, no preview
+    fireEvent.click(screen.getByRole('button', { name: 'Finish this stop' }))
+    expect(screen.queryByRole('dialog', { name: 'STOP DONE' })).toBeNull()
+    expect(screen.getByRole('banner')).toHaveTextContent('STOP 1 / 2')
   })
 
   it('the stop strip never paints earlier stops as done while previewing (spec §2.6)', () => {
