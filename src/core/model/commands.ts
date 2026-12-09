@@ -133,7 +133,7 @@ export type Command =
    */
   | { type: 'stop.done'; origin: Origin; id: string; place: string; at?: string; start?: boolean }
   /** the game log saw the ship leave a place with stop work not recorded (the departure card); one per place */
-  | { type: 'stop.left'; origin: 'log'; place: string; at: string; scu: number; since?: string | null }
+  | { type: 'stop.left'; origin: 'log'; place: string; at: string; scu: number; since?: string | null; visit?: string }
   /** NOT DONE on the departure card: the work stays pending, the card goes */
   | { type: 'departure.dismiss'; origin: 'user'; place: string }
   | { type: 'route.setManualOrder'; origin: 'user'; order: string[] | null }
@@ -1074,9 +1074,29 @@ function recordDeparture(state: AppState, cmd: Extract<Command, { type: 'stop.le
   if (typeof cmd.place !== 'string' || !ref.locationById.has(cmd.place)) return fail(`unknown location ${String(cmd.place)}`)
   if (typeof cmd.at !== 'string' || Number.isNaN(Date.parse(cmd.at))) return fail('at must be a timestamp')
   if (typeof cmd.scu !== 'number' || !Number.isFinite(cmd.scu) || cmd.scu < 0) return fail('scu must be a number >= 0')
-  if (state.departures?.some((d) => d.place === cmd.place)) return ok(state)
+  const visit = typeof cmd.visit === 'string' && cmd.visit.includes('#') ? cmd.visit : undefined
   const since = typeof cmd.since === 'string' && !Number.isNaN(Date.parse(cmd.since)) ? cmd.since : null
-  return ok({ ...state, departures: [...(state.departures ?? []), { place: cmd.place, at: cmd.at, scu: cmd.scu, since }] })
+  // one card per place: the same stay's card stays as first raised; a card from an earlier stay (the ship came back
+  // after it) or about another visit is replaced (SA-R16)
+  const old = state.departures?.find((d) => d.place === cmd.place)
+  const laterStay = old !== undefined && since !== null && Date.parse(since) > Date.parse(old.at)
+  if (old && !laterStay && (visit === undefined || old.visit === visit)) return ok(state)
+  const others = (state.departures ?? []).filter((d) => d.place !== cmd.place)
+  return ok({ ...state, departures: [...others, { place: cmd.place, at: cmd.at, scu: cmd.scu, since, ...(visit !== undefined && { visit }) }] })
+}
+
+/**
+ * NOT DONE on a YOU LEFT card: the card goes and the visit it asked about is closed unfinished (`Run.closedStops`), so
+ * work there later is a visit of its own, never that visit's old record (SA-R17).
+ */
+function dismissDeparture(state: AppState, place: string): ApplyResult {
+  const card = state.departures?.find((d) => d.place === place)
+  if (!card) return fail('NO DEPARTURE TO ANSWER THERE')
+  const next = withoutDeparture(state, place)
+  const run = next.run
+  const visit = card.visit
+  if (!run || visit === undefined || run.doneStops?.includes(visit) || run.closedStops?.includes(visit)) return ok(next)
+  return ok({ ...next, run: { ...run, closedStops: [...(run.closedStops ?? []), visit] } })
 }
 
 /** the contract a command from the game log's lines names */
@@ -1236,8 +1256,7 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return recordDeparture(state, cmd, ref)
     case 'departure.dismiss': {
       if (cmd.origin !== 'user') return fail('answering a departure is user-only')
-      const next = withoutDeparture(state, cmd.place)
-      return next === state ? fail('NO DEPARTURE TO ANSWER THERE') : ok(next)
+      return dismissDeparture(state, cmd.place)
     }
     case 'log.objectiveCompleted':
       return recordCompletion(state, cmd, ref)

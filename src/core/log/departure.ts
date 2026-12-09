@@ -1,10 +1,10 @@
 // The departure card (spec stop-advance §4): when the game log shows the ship moved — a quantum arrival, or a log
-// location at another place — the stops it was working at with work not recorded raise `stop.left`. Pure: the main
-// process asks it on live log lines only (never the startup pass or a resync). It never records anything itself.
+// location at another place — the stop visit it was working at with work not recorded raises `stop.left`. Pure: the
+// main process asks it on live log lines only (never the startup pass or a resync). It never records anything itself.
 import type { Command } from '../model/commands'
 import type { AppState, LogCompletion } from '../model/types'
-import type { PlanView } from '../plan/buildPlan'
-import { stopScu } from '../plan/stopVisit'
+import type { PlanStop, PlanView } from '../plan/buildPlan'
+import { visitKey, visitPlace } from '../plan/stopVisit'
 import { completionMapping } from './completionParts'
 
 /** where a completion's work was: its parts' pickup places or destinations, else the stop it was bound to */
@@ -23,15 +23,43 @@ function completionPlaces(state: AppState, c: LogCompletion): string[] {
 }
 
 /**
+ * The SCU of a plan stop that can be done there now (SA-R15): every pickup, and the drops of cargo already aboard (a
+ * drop of cargo picked up at a later stop belongs to a later visit).
+ */
+export function workableScu(state: Pick<AppState, 'aboard'>, stop: Pick<PlanStop, 'picks' | 'drops'>): number {
+  const left = new Map<string, number>()
+  let scu = stop.picks.reduce((n, l) => n + l.scu, 0)
+  for (const d of stop.drops) {
+    const aboard = left.get(d.objectiveId) ?? state.aboard[d.objectiveId] ?? 0
+    const take = Math.min(aboard, d.scu)
+    left.set(d.objectiveId, aboard - take)
+    scu += take
+  }
+  return scu
+}
+
+/** when the latest visit finished at `place` was recorded (its record's time); null: none */
+function lastFinishedAt(state: AppState, place: string): number | null {
+  const done = new Set(state.run?.doneStops ?? [])
+  const times = (state.run?.stops ?? []).filter((s) => s.id !== undefined && done.has(s.id) && visitPlace(s.id) === place).map((s) => Date.parse(s.at))
+  return times.length > 0 ? Math.max(...times) : null
+}
+
+/**
  * The `stop.left` commands for a move from `from` (START before the line) to `to` (null: not known, a quantum
- * arrival): the place the ship was at, and the places of open GAME LOG completions logged since START was last set
- * (the ship worked there), each when the plan still has work there and no card is open for it yet; never `to`.
- * `since`: when the log last placed the ship there (START from the log, else the earliest such completion).
+ * arrival), with `plan` the plan before the move (SA-R15):
+ * - the place the ship was at, when its visit is the route's next stop (the stop the ship was working at, not a later
+ *   visit to the same place);
+ * - the places of open GAME LOG completions logged since START was last set (the ship worked there);
+ * each with work that can be done there now, never `to`, and not when a visit there was finished after the ship
+ * arrived (a deliberate ADJUST leaves its LEFT AT line instead) or a card is open for the same stay.
+ * `since`: when the ship was placed there (START's time, else the earliest such completion).
  */
 export function departureCommands(state: AppState, plan: Pick<PlanView, 'stops'>, from: string | null, to: string | null, at: string): Command[] {
+  const set = state.currentLocationSet
   const since = new Map<string, string | null>()
-  if (from !== null) since.set(from, state.currentLocationSet?.origin === 'log' && state.currentLocation === from ? state.currentLocationSet.at : null)
-  const setAt = state.currentLocationSet ? Date.parse(state.currentLocationSet.at) : -Infinity
+  if (from !== null && plan.stops[0]?.locationId === from) since.set(from, state.currentLocation === from && set ? set.at : null)
+  const setAt = set ? Date.parse(set.at) : -Infinity
   for (const c of Object.values(state.logCompletions ?? {})) {
     if (c.handled || state.contracts[c.missionId]?.status !== 'active' || Date.parse(c.at) < setAt) continue
     for (const place of completionPlaces(state, c)) {
@@ -41,11 +69,17 @@ export function departureCommands(state: AppState, plan: Pick<PlanView, 'stops'>
   }
   const out: Command[] = []
   for (const [place, when] of since) {
-    if (place === to || state.departures?.some((d) => d.place === place)) continue
-    const stop = plan.stops.find((s) => s.locationId === place)
-    const scu = stop ? stopScu(stop) : 0
+    if (place === to) continue
+    const card = state.departures?.find((d) => d.place === place)
+    if (card && !(when !== null && Date.parse(when) > Date.parse(card.at))) continue
+    const finished = lastFinishedAt(state, place)
+    if (finished !== null && (when === null || finished >= Date.parse(when))) continue
+    const index = plan.stops.findIndex((s) => s.locationId === place)
+    const stop = plan.stops[index]
+    const scu = stop ? workableScu(state, stop) : 0
     if (scu <= 0) continue
-    out.push({ type: 'stop.left', origin: 'log', place, at, scu, since: when })
+    const visit = visitKey(state, plan, index)
+    out.push({ type: 'stop.left', origin: 'log', place, at, scu, since: when, ...(visit !== null && { visit }) })
   }
   return out
 }

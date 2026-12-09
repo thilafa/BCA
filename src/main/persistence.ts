@@ -346,6 +346,7 @@ function runOf(v: unknown): Run | null | undefined {
     contractIds: v.contractIds.filter((id) => typeof id === 'string'),
     origin: typeof v.origin === 'string' ? v.origin : null,
     ...(Array.isArray(v.doneStops) && { doneStops: v.doneStops.filter((id) => typeof id === 'string') }),
+    ...(Array.isArray(v.closedStops) && { closedStops: v.closedStops.filter((id) => typeof id === 'string') }),
     ...plansOf(v.plans)
   }
 }
@@ -355,7 +356,7 @@ function departuresOf(v: unknown): Pick<AppState, 'departures'> {
   if (!Array.isArray(v)) return {}
   const kept = v.filter(
     (d): d is Departure =>
-      isObject(d) && typeof d.place === 'string' && isTime(d.at) && amount(d.scu) && (d.since === null || isTime(d.since))
+      isObject(d) && typeof d.place === 'string' && isTime(d.at) && amount(d.scu) && (d.since === null || isTime(d.since)) && (d.visit === undefined || typeof d.visit === 'string')
   )
   return kept.length > 0 ? { departures: kept } : {}
 }

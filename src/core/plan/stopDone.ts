@@ -215,7 +215,7 @@ const without = (ids: string[], drop: ReadonlySet<string>): string[] => ids.filt
  * aboard, e.g. a log contract whose pickup was never recorded), a pickup picks its amount up with no boxes or
  * placements (on its leg for a multi-pickup objective), and a leg whose amount was unknown gets it (leg.setScu).
  */
-function byAmount(state: AppState, rows: { row: StopDoneRow; value: number }[]): Command[] {
+function byAmount(state: AppState, rows: { row: StopDoneRow; value: number }[], next = true): Command[] {
   const drops: Command[] = []
   const picks: Command[] = []
   const legScu: Command[] = []
@@ -226,6 +226,12 @@ function byAmount(state: AppState, rows: { row: StopDoneRow; value: number }[]):
     }
     if (r.side === 'drop') {
       const aboard = state.aboard[r.objectiveId] ?? 0
+      // a stop that is not next never puts cargo aboard (SA-R15): only what is aboard now is delivered there
+      if (!next) {
+        const scu = Math.min(aboard, value)
+        if (scu > 0) drops.push({ type: 'cargo.delivered', origin: 'user', objectiveId: r.objectiveId, scu })
+        continue
+      }
       if (aboard < value) drops.push({ type: 'cargo.setAboard', origin: 'user', objectiveId: r.objectiveId, scu: value })
       drops.push({ type: 'cargo.delivered', origin: 'user', objectiveId: r.objectiveId, scu: value })
       continue
@@ -277,7 +283,7 @@ export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions 
   if (!step) {
     // no hold step at all: the whole part by amount; the stop is done when the part is all it has
     const whole = !scope || rows.length === stopDoneRows(ctx, { typed: options.typed, index }).length
-    const core = [...byAmount(state, rows.map((row) => ({ row, value: valueOf(row) }))), ...(whole ? arriveCommands(state, stop.locationId) : [])]
+    const core = [...byAmount(state, rows.map((row) => ({ row, value: valueOf(row) })), index === nextStopIndex(plan)), ...(whole ? arriveCommands(state, stop.locationId) : [])]
     return visited(withScope([...core, ...settledCompletions(state, stop.locationId, core)]), whole)
   }
   const all = allChecked(step)

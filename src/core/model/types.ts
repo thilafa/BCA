@@ -185,6 +185,8 @@ export interface Departure {
   scu: number
   /** when the log last placed the ship there (its work happened after it); null: not known */
   since: string | null
+  /** the stop visit it asks about (SA-R16); absent on a card saved before it */
+  visit?: string
 }
 
 /** the current run (Polish 4): from a contract becoming active (or an archive) to the next ARCHIVE RUN */
@@ -199,6 +201,8 @@ export interface Run {
   origin?: string | null
   /** the visits finished (`stop.done`), in order: a visit is finished once (SA-R4); absent: none */
   doneStops?: string[]
+  /** visits closed unfinished (NOT DONE on their YOU LEFT card): later work there is a new visit (SA-R17); absent: none */
+  closedStops?: string[]
   /**
    * the planned route each time it changed, oldest first, at most 50 (spec reader-asks §6): for diagnosis only,
    * never shown; absent: none recorded (an older state)

@@ -99,6 +99,8 @@ export class Store {
   private current: AppState
   private currentPlan: PlanView
   private history: HistoryEntry[] = []
+  /** stop visits with an entry folded into the base (past MAX_HISTORY): REOPEN can no longer take them back whole */
+  private folded = new Set<string>()
   private listeners = new Set<Listener>()
   private warnings: string[] = []
   /** refuses commands the host cannot keep (e.g. ARCHIVE RUN while history.json cannot be written); null: none */
@@ -170,7 +172,31 @@ export class Store {
 
   /** The stop visits REOPEN can take back: those a user entry still in this session's history recorded (SA-R8). */
   get reopenable(): string[] {
-    return [...new Set(this.history.filter((e) => e.user).flatMap(visitsOf))]
+    return [...new Set(this.history.filter((e) => e.user).flatMap(visitsOf))].filter((id) => !this.folded.has(id))
+  }
+
+  /**
+   * Why REOPEN of `id` would change later work (SA-R14): a later entry records another visit to the same place, or a
+   * visit moving an objective this one moved, or ends one of its contracts (COMPLETE CONTRACT, the log's completion);
+   * null when nothing later depends on it.
+   */
+  private laterDependents(id: string, first: number, dropped: ReadonlySet<number>): string | null {
+    const stops = this.current.run?.stops ?? []
+    const mine = stops.find((s) => s.id === id)?.moves ?? []
+    const objectives = new Set(mine.map((m) => m.objectiveId))
+    const contracts = new Set(mine.map((m) => m.contractId))
+    const place = id.slice(0, Math.max(0, id.lastIndexOf('#')))
+    for (let i = first + 1; i < this.history.length; i++) {
+      if (dropped.has(i)) continue
+      const entry = this.history[i]!
+      for (const v of visitsOf(entry)) {
+        if (v === id) continue
+        if (v.slice(0, Math.max(0, v.lastIndexOf('#'))) === place) return REOPEN_LATER_FIRST
+        if ((stops.find((s) => s.id === v)?.moves ?? []).some((m) => objectives.has(m.objectiveId))) return REOPEN_LATER_FIRST
+      }
+      if (entry.commands.some((c) => c.type === 'contract.ended' && contracts.has(c.id))) return REOPEN_LATER_FIRST
+    }
+    return null
   }
 
   /**
@@ -180,7 +206,10 @@ export class Store {
    */
   reopen(id: string): { ok: true } | { ok: false; error: string } {
     const drop = new Set(this.history.flatMap((e, i) => (e.user && visitsOf(e).includes(id) ? [i] : [])))
-    if (drop.size === 0) return { ok: false, error: NOT_REOPENABLE }
+    // part of it folded into the base past the history limit: it can no longer be taken back whole
+    if (drop.size === 0 || this.folded.has(id)) return { ok: false, error: NOT_REOPENABLE }
+    const depends = this.laterDependents(id, Math.min(...drop), drop)
+    if (depends !== null) return { ok: false, error: depends }
     const history = this.history.filter((_, i) => !drop.has(i))
     const warnings: string[] = []
     let state = this.base
@@ -271,6 +300,7 @@ export class Store {
   private foldOverflow(): void {
     while (this.history.length > MAX_HISTORY) {
       const entry = this.history.shift()!
+      for (const id of visitsOf(entry)) this.folded.add(id)
       const r = replayEntry(this.base, entry, this.ref)
       if (r.ok) this.base = r.state
     }

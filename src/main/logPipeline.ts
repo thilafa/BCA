@@ -115,13 +115,14 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
    * location the store took at another place — asks about the stops it was working at with work not recorded. Best
    * effort: a failure costs only the card.
    */
-  const departures = (stateBefore: AppState, quantum: boolean, commands: Command[], at: string): void => {
+  const departures = (stateBefore: AppState, planBefore: PlanView, quantum: boolean, commands: Command[], at: string): void => {
     try {
       const from = stateBefore.currentLocation
       const to = store.state.currentLocation
       const moved = quantum || (commands.some((c) => c.type === 'location.fromLog') && to !== from)
       if (!moved) return
-      const left = departureCommands(stateBefore, store.plan, from, quantum ? null : to, at)
+      // the plan before the move: its next stop is the visit the ship was at (SA-R15)
+      const left = departureCommands(stateBefore, planBefore, from, quantum ? null : to, at)
       if (left.length > 0) store.dispatchSettled(left)
     } catch (e) {
       sideChannelError(e)
@@ -208,6 +209,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     const before = store.state.logCompletions
     const contractsBefore = store.state.contracts
     const stateBefore = store.state
+    const planBefore = store.plan
     let commands: Command[]
     try {
       commands = linesToCommands([line], ctx)
@@ -217,7 +219,7 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
       return
     }
     liveLocations(commands)
-    departures(stateBefore, quantum, commands, parseTimestamp(line) ?? ctx.lastTimestamp ?? new Date().toISOString())
+    departures(stateBefore, planBefore, quantum, commands, parseTimestamp(line) ?? ctx.lastTimestamp ?? new Date().toISOString())
     try {
       autoConfirm(before)
     } catch {
