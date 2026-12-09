@@ -31,7 +31,9 @@ export function MapRow({ kind, name, label, onClick, badge, approx = false, hasE
     <button type="button" className={`map-row${stop ? ' stop' : ''}`} aria-label={label} onClick={onClick}>
       <KindIcon kind={kind} />
       {badge}
-      <span className="map-row-name">{name}</span>
+      <span className="map-row-name" title={name}>
+        {name}
+      </span>
       {approx && <span className="map-row-est amber">≈ POSITION ESTIMATED</span>}
       {hasElevator !== null && <ElevatorBadge has={hasElevator} compact />}
       <span className="map-row-kind">{KIND_LABEL[kind]}</span>

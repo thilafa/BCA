@@ -466,6 +466,14 @@
   text-transform: uppercase;
 }
 
+/* a phone: the 16 px gutter */
+@media (max-width: 480px) {
+  .home {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
 .home-foot {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -476,7 +484,8 @@
 
 .home-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  /* a column never wider than the room: no sideways scroll on a phone */
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 20px;
 }
 
@@ -567,7 +576,7 @@
 
 .home-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 20px;
 }
 

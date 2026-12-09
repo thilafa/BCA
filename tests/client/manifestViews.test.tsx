@@ -244,6 +244,8 @@ describe('PICKUPS view', () => {
     const chip = within(row).getByText('→ Seraphim Station')
     expect(chip).toHaveClass('dest-chip')
     expect(chip.getAttribute('style')).toContain('--tag')
+    // the chip ellipsizes a long name: the full one is in its title
+    expect(chip).toHaveAttribute('title', 'Seraphim Station')
     const tressler = screen.getByRole('region', { name: 'Port Tressler · TO COLLECT 164 SCU' })
     expect(within(tressler).getAllByRole('row', { name: /CX-/ })).toHaveLength(2)
     expect(within(tressler).getByRole('heading', { level: 2 })).toHaveClass('next')

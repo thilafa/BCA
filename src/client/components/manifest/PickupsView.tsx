@@ -51,9 +51,9 @@ export function PickupsView({ groups, codes }: PickupsViewProps): React.JSX.Elem
                     </td>
                     <td>
                       {r.destinationUnmatched || r.destination === null ? (
-                        <span className="dest-chip amber">{`→ ${r.destinationName ?? 'UNMATCHED'}`}</span>
+                        <span className="dest-chip amber" title={r.destinationName ?? 'UNMATCHED'}>{`→ ${r.destinationName ?? 'UNMATCHED'}`}</span>
                       ) : (
-                        <span className="dest-chip" style={{ '--tag': locationColorVar(r.destination) } as React.CSSProperties}>
+                        <span className="dest-chip" title={r.destinationName ?? undefined} style={{ '--tag': locationColorVar(r.destination) } as React.CSSProperties}>
                           {`→ ${r.destinationName}`}
                         </span>
                       )}

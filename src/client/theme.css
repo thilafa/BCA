@@ -727,6 +727,8 @@ button.primary {
   gap: 8px;
   width: min(340px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
+  /* the visible height on a phone (its browser bars); the vh line above stays for a browser without dvh */
+  max-height: calc(100dvh - 16px);
   overflow: auto;
   padding: 12px;
   border: 1px solid var(--cyan);
@@ -2422,6 +2424,8 @@ button.stop-name {
 .map-target-card {
   display: inline-flex;
   flex-direction: column;
+  /* never wider than a phone: a long name ellipsizes in its row (.map-row-name, full name in its title) */
+  max-width: min(360px, 90vw);
   max-height: 420px;
   background: color-mix(in srgb, var(--panel) 94%, transparent);
   border: 1px solid var(--hairline);
@@ -2720,16 +2724,6 @@ button.stop-name {
 
 .map-card-chooser {
   flex-direction: column;
-}
-
-/* a place's tooltip (no stop there) */
-.map-tip-anchor {
-  pointer-events: auto;
-  transform: translate(18px, calc(-50% + var(--dy, 0px)));
-}
-
-.map-tip-anchor[data-side='left'] {
-  transform: translate(calc(-100% - 18px), calc(-50% + var(--dy, 0px)));
 }
 
 .map-tooltip {
@@ -3997,6 +3991,12 @@ p.red {
   padding: 2px 10px;
   border: 1px solid var(--tag);
   white-space: nowrap;
+  /* a long name ellipsizes inside its cell (the full name is in the chip's title); top: a clipped inline-block's
+     baseline is its bottom edge, so it would ride up from where the text baseline held it */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
 }
 
 .dest-chip.amber {
