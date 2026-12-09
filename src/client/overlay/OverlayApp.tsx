@@ -13,11 +13,18 @@ import { useReadQueueLine } from '../components/useReadQueueLine'
 import { OverlayBar } from './OverlayBar'
 import { OverlayCard } from './OverlayCard'
 import { CardSizes, CornerSymbol, DragHandle, OverlayMenu, usePieceSize } from './OverlayEdit'
-import { barPlaces, barText, CARD_MAX, CARD_MIN, clampPiece, overlayScene, overlaySteps, stepIndex, type PieceBox } from './overlayModel'
+import { barPlaces, barText, CARD_MAX, CARD_MIN, cardSlot, clampPiece, overlayScene, overlaySteps, type PieceBox } from './overlayModel'
+import { STOP_ALREADY_DONE } from '@core/model/commands'
+import { stopDoneCommands, stopDoneRows, stopDoneSummary } from '@core/plan/stopDone'
+import { departureText, openDepartures } from '../components/route/stopAdvanceModel'
 import './overlay.css'
 
 /** shown in edit mode when the PC refuses an overlay control without saying why */
 export const OVERLAY_REFUSED = 'OVERLAY CONTROL REFUSED'
+/** the FINISH check's footer on the overlay: the hotkeys answer it; ADJUST and SKIP are on Route and Hold */
+export const FINISH_HINT = 'NEXT STEP AGAIN: DONE AS PLANNED · PREVIOUS STEP: BACK · ADJUST OR SKIP ON ROUTE'
+/** a second press counts as DONE AS PLANNED only once the check has shown this long (SA-R9) */
+export const FINISH_CONFIRM_MS = 1000
 
 /** the runtime before the PC has sent one: as BCA starts (machine.ts OVERLAY_START), playing, hidden, no steps taken */
 const PLAYING: OverlayRuntime = { mode: 'playing', hidden: true, ticks: 0 }
@@ -65,7 +72,7 @@ const without = (d: Drafts, piece: keyof Places): Drafts => {
 
 function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView; layout: OverlaySettings }): React.JSX.Element {
   const api = useBca()
-  const { view, locations, updateSettings, overlayMode, overlayStep, releaseHeld, setCamera } = api
+  const { view, locations, ships, updateSettings, overlayMode, overlayStep, releaseHeld, setCamera, sendBatch } = api
   const runtime = api.overlay ?? PLAYING
   const editing = runtime.mode === 'editing'
 
@@ -109,10 +116,36 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
   const sceneKey = scene.locationId ?? ''
   const [anchor, setAnchor] = useState<{ key: string; base: number } | null>(() => (api.overlay ? { key: sceneKey, base: api.overlay.ticks } : null))
   if (anchor === null ? api.overlay !== null : anchor.key !== sceneKey) setAnchor({ key: sceneKey, base: runtime.ticks })
-  const index = stepIndex(runtime.ticks, anchor?.key === sceneKey ? anchor.base : runtime.ticks, steps.length)
+  // F7 / F8 never wrap; one press past the last step is the FINISH check of the next stop, a held stop (already
+  // recorded) has none (spec stop-advance §2.6, §3.1)
+  const canFinish = !scene.held && plan.nextStop !== null
+  const slot = cardSlot(runtime.ticks, anchor?.key === sceneKey ? anchor.base : runtime.ticks, steps.length, canFinish)
+  const index = slot.index
+  const finishRows = slot.finish ? stopDoneRows({ state, plan, ships }) : []
+  const finishSummary = stopDoneSummary(finishRows)
+  const finishCard = slot.finish && plan.nextStop
+    ? { title: `FINISH ${nameOf(plan.nextStop.locationId).toUpperCase()}?`, lines: [finishSummary.pick, finishSummary.drop], footer: FINISH_HINT }
+    : null
+  // a second press counts only once the check has shown for FINISH_CONFIRM_MS (SA-R9)
+  const finishSince = useRef<number | null>(null)
+  useEffect(() => {
+    finishSince.current = slot.finish ? Date.now() : null
+  }, [slot.finish, sceneKey])
+  useEffect(() => {
+    if (anchor && anchor.key === sceneKey && slot.base !== anchor.base) setAnchor({ key: sceneKey, base: slot.base })
+    if (!slot.confirm || finishSince.current === null || Date.now() - finishSince.current < FINISH_CONFIRM_MS) return
+    // DONE AS PLANNED from the overlay: the next stop as planned, one STOP DONE rule (SA-R5)
+    void settle(
+      sendBatch(stopDoneCommands({ state, plan, ships })).then((r) => (r.ok || r.error?.endsWith(STOP_ALREADY_DONE) ? { ok: true as const } : r))
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a press is a change of the ticks
+  }, [runtime.ticks])
 
   const places = barPlaces(state, plan, view)
-  const text = barText(places.at && nameOf(places.at), places.next && nameOf(places.next))
+  // the YOU LEFT card in short, before the bar's own text (spec §4)
+  const left = openDepartures(state, plan)[0]
+  const leftText = left ? `${departureText(nameOf(left.place), left.pending).title} · ${departureText(nameOf(left.place), left.pending).note} · ` : ''
+  const text = leftText + barText(places.at && nameOf(places.at), places.next && nameOf(places.next))
   const readStatus = useReadQueueLine(api.readQueue)
 
   const hologram = useShipHologram(plan.hold.hold, layout.hologram)
@@ -221,6 +254,7 @@ function OverlayPage({ state, plan, layout }: { state: AppState; plan: PlanView;
           codes={codes}
           canvas={plan.hold.hold ? { hold: hologram.shownHold ?? plan.hold.hold, direction: view?.camera ?? null, hologram: hologram.drawn } : null}
           onStep={step}
+          finish={finishCard}
           onDirection={editing ? turnCamera : undefined}
           measure={measureCard}
           chrome={
