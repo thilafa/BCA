@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Location } from '@core/data/reference'
 import { Tip } from '../../help/Tip'
 import { LocationPicker } from '../manifest/LocationPicker'
@@ -16,6 +16,8 @@ export interface StartRowProps {
   /** the picker is open; given, the caller owns it (the NEXT STOP header's SET opens it too) */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** controls after SET / CHANGE, grouped with it at the line's right end (the Route screen's UNDO) */
+  actions?: ReactNode
 }
 
 /**
@@ -24,7 +26,7 @@ export interface StartRowProps {
  * 30 minutes reads CHECK START in amber; one set by hand says SET BY YOU. A manual change wins until the next log
  * location event (Polish 2 §2, Polish 3).
  */
-export function StartRow({ current, locations, onChange, set = null, open: openProp, onOpenChange }: StartRowProps): React.JSX.Element {
+export function StartRow({ current, locations, onChange, set = null, open: openProp, onOpenChange, actions }: StartRowProps): React.JSX.Element {
   const [ownOpen, setOwnOpen] = useState(false)
   const open = openProp ?? ownOpen
   const setOpen = (next: boolean): void => {
@@ -75,9 +77,13 @@ export function StartRow({ current, locations, onChange, set = null, open: openP
             </span>
           )}
         </span>
-        <button type="button" className="touch-target" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {place !== null ? 'CHANGE' : 'SET'}
-        </button>
+        {/* one group flush right: SET / CHANGE and what follows it, 8 px apart; the label gives way first */}
+        <div className="start-row-actions">
+          <button type="button" className="touch-target" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {place !== null ? 'CHANGE' : 'SET'}
+          </button>
+          {actions}
+        </div>
       </div>
       {open && (
         <div className="start-row-picker">

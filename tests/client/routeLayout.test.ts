@@ -334,3 +334,16 @@ describe("the zoom-level cards (I4, Polish 1 §6)", () => {
     expect(rule(css, '.map-loading-over')).toMatchObject({ position: 'absolute', inset: '0' })
   })
 })
+
+describe('UNDO in the START row (owner, 2026-12-08)', () => {
+  it('the side column lost its tools row: no .route-side-tools rule is left', () => {
+    expect(css).not.toMatch(/\.route-side-tools/)
+  })
+
+  it('SET / CHANGE and UNDO are one no-wrap flex group, 8 px apart, at the right end; UNDO has no type override', () => {
+    expect(merged('.start-row-actions')).toMatchObject({ display: 'flex', 'flex-wrap': 'nowrap', gap: '8px', flex: 'none', 'margin-left': 'auto' })
+    // the label ellipsizes before the group gives way
+    expect(merged('.start-row-line .label')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' })
+    expect(css).not.toMatch(/\.start-row[^{]*\.undo-button/)
+  })
+})

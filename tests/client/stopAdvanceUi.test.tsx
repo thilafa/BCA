@@ -125,6 +125,40 @@ describe('UNDO on Route and Hold (spec §3.3)', () => {
     expect(api.undo).toHaveBeenCalledTimes(2)
   })
 
+  it('on Route, UNDO sits in the START row right after SET / CHANGE, one group; the side column has no tools row', () => {
+    const api = mock()
+    const { container } = render(<RouteScreen onOpenManifest={() => {}} />)
+    const start = screen.getByRole('region', { name: 'START' })
+    const undo = within(start).getByRole('button', { name: 'UNDO' })
+    // the screen's only UNDO
+    expect(screen.getAllByRole('button', { name: 'UNDO' })).toEqual([undo])
+    const group = undo.closest('.start-row-actions')!
+    expect(group).not.toBeNull()
+    const buttons = within(group as HTMLElement).getAllByRole('button')
+    expect(buttons.map((b) => b.textContent)).toEqual([buttons[0]!.textContent === 'SET' ? 'SET' : 'CHANGE', 'UNDO'])
+    expect(container.querySelector('.route-side-tools')).toBeNull()
+    fireEvent.click(undo)
+    expect(api.undo).toHaveBeenCalledTimes(1)
+  })
+
+  it('on Route with no stops the START row still has UNDO (it can undo a removed contract)', () => {
+    const api = mock({ plan: planView({ stops: [], nextStop: null, stopCount: 0 }) })
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const undo = within(screen.getByRole('region', { name: 'START' })).getByRole('button', { name: 'UNDO' })
+    expect(undo).toBeEnabled()
+    fireEvent.click(undo)
+    expect(api.undo).toHaveBeenCalledTimes(1)
+  })
+
+  it('with the START picker open, UNDO stays in the line beside SET / CHANGE', () => {
+    mock()
+    render(<RouteScreen onOpenManifest={() => {}} />)
+    const start = screen.getByRole('region', { name: 'START' })
+    fireEvent.click(within(start).getByRole('button', { name: /^(SET|CHANGE)$/ }))
+    expect(start.querySelector('.start-row-picker')).not.toBeNull()
+    expect(within(start).getByRole('button', { name: 'UNDO' }).closest('.start-row-line')).not.toBeNull()
+  })
+
   it('NOTHING TO UNDO is a passing notice, not an error', async () => {
     mock({ undo: vi.fn().mockRejectedValue(new Error(NOTHING_TO_UNDO)) })
     route()

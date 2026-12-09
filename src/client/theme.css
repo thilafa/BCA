@@ -1577,8 +1577,17 @@ button.primary {
   margin-bottom: -4px;
 }
 
-.start-row-line > button {
+/*
+ * SET / CHANGE and the Route's UNDO: one group at the line's right end, never wrapping or shrinking (the label
+ * ellipsizes first); 8 px apart as sibling buttons are, the same 56 px height, type and padding (UNDO has no override)
+ */
+.start-row-actions {
   flex: none;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .start-place {
@@ -3260,7 +3269,7 @@ button.stop-name {
   z-index: 5;
 }
 
-/* the side column's head: UNDO and MORE ▾, right-aligned (as Route's .route-side-tools) */
+/* the side column's head: UNDO and MORE ▾, right-aligned */
 .hold-side-tools {
   display: flex;
   justify-content: flex-end;
@@ -5275,18 +5284,6 @@ p.red {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-/* UNDO at the head of the Route's side column (stop advance §3.3), the same button as the Manifest's */
-.route-side-tools {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 4px;
-}
-
-.route-side-tools .undo-button {
-  padding: 0 14px;
-  font-size: 14px;
 }
 
 /* the Route screen's done stops: compact, muted and struck through, above the remaining stops */
