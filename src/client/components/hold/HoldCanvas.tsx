@@ -27,7 +27,7 @@ import {
   cameraClip,
   cameraFrame,
   fitCamera,
-  frameBounds,
+  rigBounds,
   dimmedFill,
   noRaycast,
   offGridPad,
@@ -224,7 +224,7 @@ interface CameraRigProps {
   bays: Bay[]
   anchored: boolean
   placed?: PlacedBays
-  /** the hologram's hull corners (scene cells) while it is shown: framed with the bays */
+  /** the hologram's hull corners (scene cells) while it is shown: kept inside the clip planes, not framed (the view frames the cargo) */
   hull?: Vec3[]
   /** the FRONT and RAMP marks' corners (scene cells): framed with the bays */
   marks?: Vec3[]
@@ -264,9 +264,10 @@ function CameraRig({ view, direction, ship, bays, anchored, placed, hull, marks,
   const framedSize = useRef('')
   const frame = (): void => {
     const { bays: now, anchored: fixed, placed: at, hull: shell, marks: extra, aspect, view: preset, shared: from } = latest.current
-    const bounds = frameBounds(now, fixed, at, [...(shell ?? []), ...(extra ?? [])])
-    const f = from ? fitCamera(from, bounds, FOV, aspect) : cameraFrame(preset, bounds, FOV, aspect)
-    const clip = cameraClip(f, bounds)
+    // framed on the cargo (bays and marks), clipped around the hull too: the hull may bleed out of the view, never be cut
+    const bounds = rigBounds(now, fixed, at, shell, extra)
+    const f = from ? fitCamera(from, bounds.fit, FOV, aspect) : cameraFrame(preset, bounds.fit, FOV, aspect)
+    const clip = cameraClip(f, bounds.clip)
     camera.position.set(...f.position)
     camera.near = clip.near
     camera.far = clip.far

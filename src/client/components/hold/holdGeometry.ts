@@ -357,12 +357,22 @@ export function boundsOf(corners: Vec3[]): HoldBounds {
 }
 
 /**
- * What the camera frames: the hold's bays and, while the ship hologram's hull is shown, the whole hull (its corners in
- * scene cells, holoLayout's hullCorners). Without a hull, holdBounds alone (today's framing).
+ * The hold's bays and extra scene-space corners (the FRONT / RAMP marks, a hologram hull's hullCorners) as one bounds.
+ * Without extra corners, holdBounds alone. The hold camera frames the bays and marks only (rigBounds).
  */
 export function frameBounds(bays: Bay[], anchored: boolean, placed?: PlacedBays, hull?: Vec3[]): HoldBounds {
   const hold = holdBounds(bays, anchored, placed)
   return hull && hull.length > 0 ? boundsOf([...hold.corners, ...hull]) : hold
+}
+
+/**
+ * The two bounds the hold camera uses (hold cockpit): `fit`, what the view is framed on — the bays and the FRONT / RAMP
+ * marks, never the hologram's hull, so the cargo fills the view and the hull may bleed out of it — and `clip`, what the
+ * near and far planes and the zoom-out limit must hold — the same plus the whole hull, so it is never cut.
+ */
+export function rigBounds(bays: Bay[], anchored: boolean, placed?: PlacedBays, hull?: Vec3[], marks?: Vec3[]): { fit: HoldBounds; clip: HoldBounds } {
+  const fit = frameBounds(bays, anchored, placed, marks)
+  return { fit, clip: hull && hull.length > 0 ? boundsOf([...fit.corners, ...hull]) : fit }
 }
 
 /** how far the orbit controls may back off, in multiples of the framed view's distance */
