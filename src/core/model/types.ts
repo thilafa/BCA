@@ -187,6 +187,10 @@ export interface Departure {
   since: string | null
   /** the stop visit it asks about (SA-R16); absent on a card saved before it */
   visit?: string
+  /** the work it asks about (STOP DONE row keys, `pick:<legId>` / `drop:<objectiveId>`) as it was when raised (SA-R24); absent: the whole stop */
+  parts?: string[]
+  /** answered NOT DONE: kept, hidden, so the same stay never asks again (SA-R23) */
+  notDone?: true
 }
 
 /** the current run (Polish 4): from a contract becoming active (or an archive) to the next ARCHIVE RUN */
@@ -203,6 +207,8 @@ export interface Run {
   doneStops?: string[]
   /** visits closed unfinished (NOT DONE on their YOU LEFT card): later work there is a new visit (SA-R17); absent: none */
   closedStops?: string[]
+  /** open visits the ship was seen leaving (a log location elsewhere, a START change, a YOU LEFT card): later work there is a new visit (SA-R22); absent: none */
+  leftStops?: string[]
   /**
    * the planned route each time it changed, oldest first, at most 50 (spec reader-asks §6): for diagnosis only,
    * never shown; absent: none recorded (an older state)

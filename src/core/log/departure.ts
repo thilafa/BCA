@@ -3,7 +3,8 @@
 // main process asks it on live log lines only (never the startup pass or a resync). It never records anything itself.
 import type { Command } from '../model/commands'
 import type { AppState, LogCompletion } from '../model/types'
-import type { PlanStop, PlanView } from '../plan/buildPlan'
+import type { CargoLine, PlanStop, PlanView } from '../plan/buildPlan'
+import { soleLeg } from '../model/legs'
 import { visitKey, visitPlace } from '../plan/stopVisit'
 import { completionMapping } from './completionParts'
 
@@ -38,6 +39,26 @@ export function workableScu(state: Pick<AppState, 'aboard'>, stop: Pick<PlanStop
   return scu
 }
 
+/** a plan line's STOP DONE row key: `pick:<legId>` (a one-pickup objective's sole leg when the line names none), `drop:<objectiveId>` */
+export function lineKey(state: Pick<AppState, 'contracts'>, line: Pick<CargoLine, 'objectiveId' | 'legId'>, side: 'pick' | 'drop'): string | null {
+  if (side === 'drop') return `drop:${line.objectiveId}`
+  if (line.legId !== null) return `pick:${line.legId}`
+  for (const c of Object.values(state.contracts)) {
+    const o = c.objectives.find((x) => x.id === line.objectiveId)
+    if (o) return soleLeg(o) ? `pick:${soleLeg(o)!.id}` : null
+  }
+  return null
+}
+
+/**
+ * The STOP DONE row keys of a plan stop's work that can be done there now (SA-R24): every pickup, and the drops of
+ * cargo aboard. The card asks about these only, as they were when it was raised.
+ */
+export function workableParts(state: Pick<AppState, 'aboard' | 'contracts'>, stop: Pick<PlanStop, 'picks' | 'drops'>): string[] {
+  const picks = stop.picks.flatMap((l) => lineKey(state, l, 'pick') ?? [])
+  const drops = stop.drops.filter((l) => (state.aboard[l.objectiveId] ?? 0) > 0).flatMap((l) => lineKey(state, l, 'drop') ?? [])
+  return [...new Set([...picks, ...drops])]
+}
 /** when the latest visit finished at `place` was recorded (its record's time); null: none */
 function lastFinishedAt(state: AppState, place: string): number | null {
   const done = new Set(state.run?.doneStops ?? [])
@@ -79,7 +100,7 @@ export function departureCommands(state: AppState, plan: Pick<PlanView, 'stops'>
     const scu = stop ? workableScu(state, stop) : 0
     if (scu <= 0) continue
     const visit = visitKey(state, plan, index)
-    out.push({ type: 'stop.left', origin: 'log', place, at, scu, since: when, ...(visit !== null && { visit }) })
+    out.push({ type: 'stop.left', origin: 'log', place, at, scu, since: when, ...(visit !== null && { visit }), parts: workableParts(state, stop!) })
   }
   return out
 }

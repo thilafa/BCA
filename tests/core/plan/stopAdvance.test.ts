@@ -96,12 +96,13 @@ describe('departures (the YOU LEFT card)', () => {
     const before = store.state
     expect(departureCommands(before, store.plan, A, A, min(5))).toEqual([])
     expect(departureCommands(before, store.plan, B, D, min(5))).toEqual([])
-    expect(departureCommands(before, store.plan, A, null, min(5))).toEqual([{ type: 'stop.left', origin: 'log', place: A, at: min(5), scu: 32, since: min(1), visit: `${A}#1` }])
+    expect(departureCommands(before, store.plan, A, null, min(5))).toEqual([{ type: 'stop.left', origin: 'log', place: A, at: min(5), scu: 32, since: min(1), visit: `${A}#1`, parts: ['pick:K:0~p0'] }])
     ok(store.dispatchAll(departureCommands(before, store.plan, A, null, min(5))))
     // one card per place
     expect(departureCommands(store.state, store.plan, A, null, min(9))).toEqual([])
     ok(store.dispatch({ type: 'departure.dismiss', origin: 'user', place: A }))
-    expect(store.state.departures).toBeUndefined()
+    // answered, kept and hidden so the same stay never asks again (SA-R23)
+    expect(store.state.departures).toEqual([expect.objectContaining({ place: A, notDone: true })])
     expect(store.dispatch({ type: 'departure.dismiss', origin: 'user', place: A }).ok).toBe(false)
   })
 
@@ -125,9 +126,9 @@ describe('the owner’s catch-up of 2026-12-08, made-up data (regression)', () =
     const before = store.state
     ok(store.dispatch(fromLog('Seraphim Station', min(30))))
     const left = departureCommands(before, store.plan, before.currentLocation, store.state.currentLocation, min(30))
-    expect(left).toEqual([{ type: 'stop.left', origin: 'log', place: A, at: min(30), scu: 32, since: min(10), visit: `${A}#1` }])
+    expect(left).toEqual([{ type: 'stop.left', origin: 'log', place: A, at: min(30), scu: 32, since: min(10), visit: `${A}#1`, parts: ['pick:K:0~p0'] }])
     ok(store.dispatchSettled(left).applied === 1 ? { ok: true } : { ok: false })
-    expect(store.state.departures).toEqual([{ place: A, at: min(30), scu: 32, since: min(10), visit: `${A}#1` }])
+    expect(store.state.departures).toEqual([{ place: A, at: min(30), scu: 32, since: min(10), visit: `${A}#1`, parts: ['pick:K:0~p0'] }])
 
     // DONE on the card, later: Tressler's visit at its work time, START untouched
     at(40)

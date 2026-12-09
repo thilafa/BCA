@@ -27,6 +27,9 @@ export const NOT_REOPENABLE = 'THIS STOP CAN NO LONGER BE REOPENED'
 /** REOPEN refused: a later stop's batch depends on this one */
 export const REOPEN_LATER_FIRST = 'REOPEN THE LATER STOPS FIRST'
 
+/** a folded visit's key: its run and its id (visit numbers restart with each run) */
+const foldKey = (runId: string | undefined, id: string): string => `${runId ?? ''}|${id}`
+
 /** the stop visits an entry records: its cargo commands' tags and its `stop.done` */
 const visitsOf = (entry: HistoryEntry): string[] =>
   entry.commands.flatMap((c) => (c.type === 'stop.done' ? [c.id] : (c.type === 'cargo.pickedUp' || c.type === 'cargo.delivered') && c.stop ? [c.stop.id] : []))
@@ -99,7 +102,7 @@ export class Store {
   private current: AppState
   private currentPlan: PlanView
   private history: HistoryEntry[] = []
-  /** stop visits with an entry folded into the base (past MAX_HISTORY): REOPEN can no longer take them back whole */
+  /** the current run's stop visits with an entry folded into the base (past MAX_HISTORY): REOPEN can no longer take them back whole */
   private folded = new Set<string>()
   private listeners = new Set<Listener>()
   private warnings: string[] = []
@@ -170,9 +173,18 @@ export class Store {
     return this.history[this.lastUserIndex()]?.commands.some((c) => c.type === 'run.archive') ?? false
   }
 
-  /** The stop visits REOPEN can take back: those a user entry still in this session's history recorded (SA-R8). */
+  /**
+   * The first history index of the current run: just after the latest ARCHIVE RUN still in the history (0: none). Visit
+   * numbers restart with each run, so REOPEN looks only from here (SA-R21).
+   */
+  private runStart(): number {
+    for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i]!.commands.some((c) => c.type === 'run.archive')) return i + 1
+    return 0
+  }
+
+  /** The stop visits REOPEN can take back: those a user entry of the current run in this session's history recorded (SA-R8, SA-R21). */
   get reopenable(): string[] {
-    return [...new Set(this.history.filter((e) => e.user).flatMap(visitsOf))].filter((id) => !this.folded.has(id))
+    return [...new Set(this.history.slice(this.runStart()).filter((e) => e.user).flatMap(visitsOf))].filter((id) => !this.folded.has(foldKey(this.current.run?.id, id)))
   }
 
   /**
@@ -185,6 +197,10 @@ export class Store {
     const mine = stops.find((s) => s.id === id)?.moves ?? []
     const objectives = new Set(mine.map((m) => m.objectiveId))
     const contracts = new Set(mine.map((m) => m.contractId))
+    // a later pickup depends on this visit only through the same leg; a later drop through any of its objectives (SA-R25)
+    const legs = new Set(mine.flatMap((m) => (m.side === 'pick' && m.legId !== null ? [m.legId] : [])))
+    const depends = (m: { side: 'pick' | 'drop'; objectiveId: string; legId: string | null }): boolean =>
+      m.side === 'drop' ? objectives.has(m.objectiveId) : m.legId !== null ? legs.has(m.legId) : objectives.has(m.objectiveId)
     const place = id.slice(0, Math.max(0, id.lastIndexOf('#')))
     for (let i = first + 1; i < this.history.length; i++) {
       if (dropped.has(i)) continue
@@ -192,7 +208,7 @@ export class Store {
       for (const v of visitsOf(entry)) {
         if (v === id) continue
         if (v.slice(0, Math.max(0, v.lastIndexOf('#'))) === place) return REOPEN_LATER_FIRST
-        if ((stops.find((s) => s.id === v)?.moves ?? []).some((m) => objectives.has(m.objectiveId))) return REOPEN_LATER_FIRST
+        if ((stops.find((s) => s.id === v)?.moves ?? []).some(depends)) return REOPEN_LATER_FIRST
       }
       if (entry.commands.some((c) => c.type === 'contract.ended' && contracts.has(c.id))) return REOPEN_LATER_FIRST
     }
@@ -205,9 +221,11 @@ export class Store {
    * apply as it did (a later stop moved the same cargo); log entries replay as for UNDO.
    */
   reopen(id: string): { ok: true } | { ok: false; error: string } {
-    const drop = new Set(this.history.flatMap((e, i) => (e.user && visitsOf(e).includes(id) ? [i] : [])))
+    // only the current run's entries: an archived run's visit with the same number is another visit (SA-R21)
+    const start = this.runStart()
+    const drop = new Set(this.history.flatMap((e, i) => (i >= start && e.user && visitsOf(e).includes(id) ? [i] : [])))
     // part of it folded into the base past the history limit: it can no longer be taken back whole
-    if (drop.size === 0 || this.folded.has(id)) return { ok: false, error: NOT_REOPENABLE }
+    if (drop.size === 0 || this.folded.has(foldKey(this.current.run?.id, id))) return { ok: false, error: NOT_REOPENABLE }
     const depends = this.laterDependents(id, Math.min(...drop), drop)
     if (depends !== null) return { ok: false, error: depends }
     const history = this.history.filter((_, i) => !drop.has(i))
@@ -300,9 +318,10 @@ export class Store {
   private foldOverflow(): void {
     while (this.history.length > MAX_HISTORY) {
       const entry = this.history.shift()!
-      for (const id of visitsOf(entry)) this.folded.add(id)
       const r = replayEntry(this.base, entry, this.ref)
       if (r.ok) this.base = r.state
+      // keyed by the run the entry recorded in: the next run reuses the visit numbers (SA-R21)
+      for (const id of visitsOf(entry)) this.folded.add(foldKey(this.base.run?.id, id))
     }
   }
 

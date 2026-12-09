@@ -34,6 +34,11 @@ export interface StopDoneOptions {
   index?: number
   /** the Hold's ticks (boxes really pulled and loaded); absent: every box of the stop, or of the GAME LOG part */
   checks?: StopChecks
+  /**
+   * a YOU LEFT card's work (row keys, as when it was raised): only these rows, and the visit finishes with them — work
+   * added at the place since is a visit of its own (SA-R24)
+   */
+  only?: readonly string[]
 }
 
 /** the stop a STOP DONE option names: `index`, else the next stop; -1 without one */
@@ -98,7 +103,7 @@ const inScope = (scope: LogHint | null | undefined, side: 'pick' | 'drop', line:
     scope.parts.some((p) => p.objectiveId === line.objectiveId && (side === 'drop' || (p.legId ?? null) === (line.legId ?? null))))
 
 /** The stop's rows (the next stop's by default): its pickup legs, then its drops (in the plan's order); a GAME LOG line's part only. */
-export function stopDoneRows(ctx: StopDoneContext, options: Pick<StopDoneOptions, 'scope' | 'typed' | 'index'> = {}): StopDoneRow[] {
+export function stopDoneRows(ctx: StopDoneContext, options: Pick<StopDoneOptions, 'scope' | 'typed' | 'index' | 'only'> = {}): StopDoneRow[] {
   const { state, plan, ships } = ctx
   const stop = plan.stops[stopIndexOf(plan, options)]
   if (!stop) return []
@@ -156,7 +161,7 @@ export function stopDoneRows(ctx: StopDoneContext, options: Pick<StopDoneOptions
       sizes: sizesFor(contract)
     })
   }
-  return rows
+  return options.only ? rows.filter((r) => options.only!.includes(r.key)) : rows
 }
 
 /** What CONFIRM STOP records, one line a side: `PICK 149 SCU · 7 BOX (EST)`, `DROP —`. */
@@ -282,7 +287,7 @@ export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions 
   }
   if (!step) {
     // no hold step at all: the whole part by amount; the stop is done when the part is all it has
-    const whole = !scope || rows.length === stopDoneRows(ctx, { typed: options.typed, index }).length
+    const whole = !scope || options.only !== undefined || rows.length === stopDoneRows(ctx, { typed: options.typed, index }).length
     const core = [...byAmount(state, rows.map((row) => ({ row, value: valueOf(row) })), index === nextStopIndex(plan)), ...(whole ? arriveCommands(state, stop.locationId) : [])]
     return visited(withScope([...core, ...settledCompletions(state, stop.locationId, core)]), whole)
   }
@@ -296,13 +301,13 @@ export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions 
   const loadsOf = (r: StopDoneRow): string[] =>
     step.load.filter((id) => rowOfBox(id) === r.key || (rowOfBox(id) === null && parseBoxId(id)?.objectiveId === r.objectiveId))
   const pullsOf = (r: StopDoneRow): string[] => step.unload.map((u) => u.boxId).filter((id) => parseBoxId(id)?.objectiveId === r.objectiveId)
-  const scoped: StopChecks = scope
+  const scoped: StopChecks = scope || options.only
     ? {
         load: rows.filter((r) => r.side === 'pick').flatMap(loadsOf),
         unload: rows.filter((r) => r.side === 'drop').flatMap(pullsOf)
       }
     : all
-  const whole = scoped.load.length === all.load.length && scoped.unload.length === all.unload.length
+  const whole = options.only !== undefined || (scoped.load.length === all.load.length && scoped.unload.length === all.unload.length)
   // the Hold's ticks stand for the boxes really moved (STOP COMPLETE): an unticked box stays where it was
   const ticks = options.checks ?? null
   const checks: StopChecks = ticks

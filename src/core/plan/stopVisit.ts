@@ -20,20 +20,20 @@ function highestAt(state: Pick<AppState, 'run'>, place: string): number {
 }
 
 /**
- * The visit still open at `place`: work recorded under it, neither finished nor closed, and the ship not seen
- * elsewhere since by the log — unless a YOU LEFT card asks about it (its DONE finishes that same visit). SA-R17.
+ * The visit still open at `place`: work recorded under it, neither finished, closed nor left (`Run.leftStops`, a fact
+ * the reducer records when the ship is placed elsewhere, so it replays the same on UNDO, REOPEN and restart) — except
+ * the visit a live, unanswered YOU LEFT card asks about: its DONE finishes that same visit (SA-R17, SA-R22).
  */
 export function openVisit(state: Pick<AppState, 'run' | 'currentLocation' | 'currentLocationSet' | 'departures'>, place: string): string | null {
   const run = state.run
   if (!run) return null
   const ended = new Set([...(run.doneStops ?? []), ...(run.closedStops ?? [])])
+  const left = new Set(run.leftStops ?? [])
   const open = run.stops.filter((s) => s.id !== undefined && s.place === place && !ended.has(s.id))
   const last = open.sort((a, b) => visitNumber(b.id!) - visitNumber(a.id!))[0]
   if (!last) return null
-  if (state.departures?.some((d) => d.visit === last.id && liveCard(state, d))) return last.id!
-  const set = state.currentLocationSet
-  const left = set?.origin === 'log' && state.currentLocation !== place && Date.parse(set.at) > Date.parse(last.at)
-  return left ? null : last.id!
+  if (!left.has(last.id!)) return last.id!
+  return state.departures?.some((d) => d.visit === last.id && !d.notDone && liveCard(state, d)) ? last.id! : null
 }
 
 /** the visit key of plan stop `index`; null without that stop */
@@ -83,8 +83,8 @@ export const liveCard = (state: Pick<AppState, 'currentLocation' | 'currentLocat
 }
 
 /** a YOU LEFT card about visit `visit` at `place` (a card saved before cards named their visit: by place alone) */
-export const cardOf = (d: { place: string; visit?: string }, place: string, visit?: string): boolean =>
-  d.place === place && (visit === undefined || d.visit === undefined || d.visit === visit)
+export const cardOf = (d: { place: string; visit?: string; notDone?: true }, place: string, visit?: string): boolean =>
+  !d.notDone && d.place === place && (visit === undefined || d.visit === undefined || d.visit === visit)
 
 /**
  * The visit of plan stop `index`: its key, the work time, and `start` — only the route's next stop with no departure

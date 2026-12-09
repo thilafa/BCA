@@ -68,7 +68,7 @@ describe('log pipeline: the departure card', () => {
     appendFileSync(file, arrival(20) + '\n')
     await until(() => (store.state.departures?.length ?? 0) > 0)
     // since: when the owner set START there (SA-R15); the card names the visit it asks about (SA-R16)
-    expect(store.state.departures).toEqual([{ place: TRESSLER, at: '2026-11-27T01:00:20.000Z', scu: 16, since: store.state.currentLocationSet!.at, visit: `${TRESSLER}#1` }])
+    expect(store.state.departures).toEqual([{ place: TRESSLER, at: '2026-11-27T01:00:20.000Z', scu: 16, since: store.state.currentLocationSet!.at, visit: `${TRESSLER}#1`, parts: [expect.stringMatching(/^pick:/)] }])
     // nothing recorded on its own
     expect(store.state.run?.stops ?? []).toEqual([])
     expect(Object.values(store.state.aboard).every((n) => n === 0)).toBe(true)

@@ -133,7 +133,7 @@ export type Command =
    */
   | { type: 'stop.done'; origin: Origin; id: string; place: string; at?: string; start?: boolean }
   /** the game log saw the ship leave a place with stop work not recorded (the departure card); one per place */
-  | { type: 'stop.left'; origin: 'log'; place: string; at: string; scu: number; since?: string | null; visit?: string }
+  | { type: 'stop.left'; origin: 'log'; place: string; at: string; scu: number; since?: string | null; visit?: string; parts?: string[] }
   /** NOT DONE on the departure card: the work stays pending, the card goes */
   | { type: 'departure.dismiss'; origin: 'user'; place: string }
   | { type: 'route.setManualOrder'; origin: 'user'; order: string[] | null }
@@ -1024,7 +1024,7 @@ function locationFromLog(state: AppState, cmd: Extract<Command, { type: 'locatio
   if (id === null || !ref.locationById.has(id)) return fail('not a known place')
   const set = state.currentLocationSet
   if (set && cmd.at <= set.at) return ok(state)
-  return ok({ ...state, currentLocation: id, currentLocationSet: { origin: 'log', at: cmd.at } })
+  return ok(leftElsewhere({ ...state, currentLocation: id, currentLocationSet: { origin: 'log', at: cmd.at } }, id))
 }
 
 /**
@@ -1082,7 +1082,10 @@ function recordDeparture(state: AppState, cmd: Extract<Command, { type: 'stop.le
   const laterStay = old !== undefined && since !== null && Date.parse(since) > Date.parse(old.at)
   if (old && !laterStay && (visit === undefined || old.visit === visit)) return ok(state)
   const others = (state.departures ?? []).filter((d) => d.place !== cmd.place)
-  return ok({ ...state, departures: [...others, { place: cmd.place, at: cmd.at, scu: cmd.scu, since, ...(visit !== undefined && { visit }) }] })
+  const parts = Array.isArray(cmd.parts) ? cmd.parts.filter((p) => typeof p === 'string') : undefined
+  const card = { place: cmd.place, at: cmd.at, scu: cmd.scu, since, ...(visit !== undefined && { visit }), ...(parts && { parts }) }
+  // the visit the card asks about was left: later work there starts a new one (SA-R22)
+  return ok(markLeft({ ...state, departures: [...others, card] }, visit !== undefined ? [visit] : []))
 }
 
 /**
@@ -1090,14 +1093,30 @@ function recordDeparture(state: AppState, cmd: Extract<Command, { type: 'stop.le
  * work there later is a visit of its own, never that visit's old record (SA-R17).
  */
 function dismissDeparture(state: AppState, place: string): ApplyResult {
-  const card = state.departures?.find((d) => d.place === place)
+  const card = state.departures?.find((d) => d.place === place && !d.notDone)
   if (!card) return fail('NO DEPARTURE TO ANSWER THERE')
-  const next = withoutDeparture(state, place)
+  // kept, answered, so the same stay never asks again (SA-R23); a new stay replaces it
+  const next: AppState = { ...state, departures: (state.departures ?? []).map((d) => (d === card ? { ...d, notDone: true as const } : d)) }
   const run = next.run
   const visit = card.visit
-  if (!run || visit === undefined || run.doneStops?.includes(visit) || run.closedStops?.includes(visit)) return ok(next)
+  // a visit with no work recorded under it is not closed: it burns no number (SA-R23)
+  const worked = visit !== undefined && (run?.stops ?? []).some((s) => s.id === visit)
+  if (!run || visit === undefined || !worked || run.doneStops?.includes(visit) || run.closedStops?.includes(visit)) return ok(next)
   return ok({ ...next, run: { ...run, closedStops: [...(run.closedStops ?? []), visit] } })
 }
+
+/** the visits recorded under some ids, still open (not finished, closed or left), marked left (SA-R22) */
+function markLeft(state: AppState, ids: readonly string[]): AppState {
+  const run = state.run
+  if (!run || ids.length === 0) return state
+  const ended = new Set([...(run.doneStops ?? []), ...(run.closedStops ?? []), ...(run.leftStops ?? [])])
+  const fresh = [...new Set(ids)].filter((id) => !ended.has(id) && run.stops.some((s) => s.id === id))
+  return fresh.length === 0 ? state : { ...state, run: { ...run, leftStops: [...(run.leftStops ?? []), ...fresh] } }
+}
+
+/** the ship is now at place (a log location, a START change): the open visits elsewhere were left (SA-R22) */
+const leftElsewhere = (state: AppState, place: string | null): AppState =>
+  markLeft(state, (state.run?.stops ?? []).flatMap((s) => (s.id !== undefined && s.place !== place ? [s.id] : [])))
 
 /** the contract a command from the game log's lines names */
 function loggedContract(cmd: Command): string | null {
@@ -1246,8 +1265,8 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
     case 'location.setCurrent':
       if (cmd.id !== null && !ref.locationById.has(cmd.id)) return fail(`unknown location ${cmd.id}`)
       // a manual change wins until the next log location event (see locationFromLog)
-      if (cmd.origin === 'user') return ok({ ...state, currentLocation: cmd.id, currentLocationSet: { origin: 'user', at: now } })
-      return ok({ ...state, currentLocation: cmd.id })
+      if (cmd.origin === 'user') return ok(leftElsewhere({ ...state, currentLocation: cmd.id, currentLocationSet: { origin: 'user', at: now } }, cmd.id))
+      return ok(leftElsewhere({ ...state, currentLocation: cmd.id }, cmd.id))
     case 'location.fromLog':
       return locationFromLog(state, cmd, ref)
     case 'stop.done':
