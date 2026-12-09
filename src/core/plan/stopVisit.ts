@@ -56,6 +56,8 @@ export interface StopVisit {
   place: string
   at?: string
   start: boolean
+  /** the run it belongs to (SA-R29); absent without a run */
+  run?: string
 }
 
 /**
@@ -97,16 +99,17 @@ export function stopVisit(state: AppState, plan: Pick<PlanView, 'stops' | 'nextS
   // only a card about this very visit says the ship left it (SA-R16): an old card at the place blocks nothing
   const left = state.departures?.some((d) => cardOf(d, stop.locationId, id) && liveCard(state, d)) ?? false
   const at = workTime(state, stop.locationId, keys, id)
-  return { id, place: stop.locationId, ...(at !== undefined && { at }), start: index === nextStopIndex(plan) && !left }
+  const run = state.run?.id
+  return { id, place: stop.locationId, ...(at !== undefined && { at }), start: index === nextStopIndex(plan) && !left, ...(run !== undefined && { run }) }
 }
 
 /** the tag a visit's cargo commands carry */
-const tagOf = (visit: StopVisit): StopTag => ({ id: visit.id, ...(visit.at !== undefined && { at: visit.at }) })
+const tagOf = (visit: StopVisit): StopTag => ({ id: visit.id, ...(visit.at !== undefined && { at: visit.at }), ...(visit.run !== undefined && { run: visit.run }) })
 
 /** A batch's cargo commands tagged with the visit; `finish`: `stop.done` closes it (last, so a refusal undoes it all). */
 export function withVisit(batch: readonly Command[], visit: StopVisit, finish: boolean): Command[] {
   const tag = tagOf(visit)
   const tagged = batch.map((c): Command => (c.type === 'cargo.pickedUp' || c.type === 'cargo.delivered' ? { ...c, stop: tag } : c))
   if (!finish) return tagged
-  return [...tagged, { type: 'stop.done', origin: 'user', id: visit.id, place: visit.place, ...(visit.at !== undefined && { at: visit.at }), start: visit.start }]
+  return [...tagged, { type: 'stop.done', origin: 'user', id: visit.id, place: visit.place, ...(visit.at !== undefined && { at: visit.at }), start: visit.start, ...(visit.run !== undefined && { run: visit.run }) }]
 }

@@ -134,9 +134,9 @@ describe('the owner’s catch-up of 2026-12-08, made-up data (regression)', () =
     at(40)
     const index = store.plan.stops.findIndex((s) => s.locationId === A)
     const visit = stopVisit(store.state, store.plan, index)!
-    expect(visit).toEqual({ id: `${A}#1`, place: A, at: min(10), start: false })
+    expect(visit).toEqual({ id: `${A}#1`, place: A, at: min(10), start: false, run: store.state.run!.id })
     const done = stopDoneCommands(ctx(store), { index })
-    expect(done.at(-1)).toEqual({ type: 'stop.done', origin: 'user', id: `${A}#1`, place: A, at: min(10), start: false })
+    expect(done.at(-1)).toEqual({ type: 'stop.done', origin: 'user', id: `${A}#1`, place: A, at: min(10), start: false, run: store.state.run!.id })
     ok(store.dispatchAll(done))
     expect(store.state.currentLocation).toBe(D)
     expect(store.state.departures).toBeUndefined()

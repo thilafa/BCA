@@ -169,3 +169,14 @@ describe('parseClientCommand: ARCHIVE RUN (Polish 4)', () => {
     expect(ok({ type: 'contract.reward', id: 'c', amount: 5, at: '2026-11-27T00:00:00.000Z' })).toEqual({ type: 'contract.reward', origin: 'user', id: 'c', amount: 5 })
   })
 })
+
+describe('parseClientCommand: stop visits (stop advance)', () => {
+  it('keeps a stop batch’s visit, work time and run, so the server can refuse a batch of an archived run (SA-R29)', () => {
+    const stop = { id: 'Port Tressler#1', at: '2026-12-08T20:00:00.000Z', run: 'run-1' }
+    expect(parseClientCommand({ type: 'cargo.pickedUp', origin: 'log', objectiveId: 'K:0', scu: 16, stop })).toEqual({ command: { type: 'cargo.pickedUp', origin: 'user', objectiveId: 'K:0', scu: 16, stop } })
+    expect(parseClientCommand({ type: 'stop.done', id: 'Port Tressler#1', place: 'Port Tressler', start: true, run: 'run-1' })).toEqual({
+      command: { type: 'stop.done', origin: 'user', id: 'Port Tressler#1', place: 'Port Tressler', start: true, run: 'run-1' }
+    })
+    expect('error' in parseClientCommand({ type: 'stop.left', place: 'Port Tressler', at: '2026-12-08T20:00:00.000Z', scu: 1 })).toBe(true)
+  })
+})

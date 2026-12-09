@@ -65,7 +65,15 @@ export type EditableField = 'title' | 'reward' | 'maxBoxSize' | 'commodity' | 's
 export interface StopTag {
   id: string
   at?: string
+  /** the run the visit belongs to (visit numbers restart with each run): a batch of another run is refused (SA-R29) */
+  run?: string
 }
+
+/** a stop batch built for a run that has since been archived (a delayed second device): refused whole (SA-R29) */
+export const STOP_FROM_ANOTHER_RUN = 'STOP FROM AN ARCHIVED RUN'
+
+/** a stop batch names a run that is not the current one */
+const wrongRun = (state: AppState, run: unknown): boolean => run !== undefined && run !== (state.run?.id ?? null)
 
 /** the refusal of a second `stop.done` for one visit (a double tap, another tablet, a stale screen): nothing is wrong */
 export const STOP_ALREADY_DONE = 'STOP ALREADY DONE'
@@ -131,7 +139,7 @@ export type Command =
    * a stop visit finished (STOP DONE, the FINISH check, a departure answer): refused when the run already finished
    * that visit (SA-R4). `start`: the owner is at the stop now, so START may move there (SA-R1); `at`: the work time
    */
-  | { type: 'stop.done'; origin: Origin; id: string; place: string; at?: string; start?: boolean }
+  | { type: 'stop.done'; origin: Origin; id: string; place: string; at?: string; start?: boolean; run?: string }
   /** the game log saw the ship leave a place with stop work not recorded (the departure card); one per place */
   | { type: 'stop.left'; origin: 'log'; place: string; at: string; scu: number; since?: string | null; visit?: string; parts?: string[] }
   /** NOT DONE on the departure card: the work stays pending, the card goes */
@@ -1062,10 +1070,12 @@ function startMoves(state: AppState, place: string, now: string): boolean {
 function finishStop(state: AppState, cmd: Extract<Command, { type: 'stop.done' }>, ref: ReferenceData, now: string): ApplyResult {
   if (typeof cmd.id !== 'string' || !cmd.id.includes('#')) return fail('id must be a stop visit')
   if (typeof cmd.place !== 'string' || !ref.locationById.has(cmd.place)) return fail(`unknown location ${String(cmd.place)}`)
+  if (wrongRun(state, cmd.run)) return fail(STOP_FROM_ANOTHER_RUN)
   if (state.run?.doneStops?.includes(cmd.id)) return fail(STOP_ALREADY_DONE)
   const next = withoutDeparture(state, cmd.place)
   if (cmd.start !== true || !startMoves(state, cmd.place, now)) return ok(next)
-  return ok({ ...next, currentLocation: cmd.place, currentLocationSet: { origin: 'user', at: now } })
+  // START moves to the stop: the open visits elsewhere were left, as with any START change (SA-R28)
+  return ok(leftElsewhere({ ...next, currentLocation: cmd.place, currentLocationSet: { origin: 'user', at: now } }, cmd.place))
 }
 
 /** `stop.left`: the log saw the ship leave a place with work not recorded; one card per place, the first kept */
@@ -1258,6 +1268,8 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return editField(state, cmd, ref, now)
     case 'cargo.pickedUp':
     case 'cargo.delivered':
+      // a stop batch of an archived run is refused before any cargo moves (SA-R29)
+      if (wrongRun(state, cmd.stop?.run)) return fail(STOP_FROM_ANOTHER_RUN)
       return withUserCargo(state, moveCargo(state, cmd, ref), cmd, now)
     case 'route.setManualOrder':
       if (cmd.order !== null && cmd.order.some((id) => !ref.locationById.has(id))) return fail('order contains an unknown location')

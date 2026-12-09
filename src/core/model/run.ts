@@ -96,7 +96,11 @@ function cargoOf(before: AppState, cmd: Extract<Command, { type: 'cargo.pickedUp
   const named = Array.isArray(cmd.boxIds) ? cmd.boxIds.filter((id) => parseBoxId(id) !== null).length : 0
   const ship = ref.ships.find((s) => s.name === before.shipName) ?? null
   const allowed = allowedBoxSizes(ship)
-  const boxes = named > 0 ? named : splitIntoBoxes(cmd.scu, maxBoxFor(contract, allowed), allowed).length
+  // SA-R30: a delivery of everything aboard (COMPLETE CONTRACT, the log's completion) counts the boxes kept aboard
+  // (aboardBoxes, HC-R1), not a fresh split of its SCU
+  const kept = pick ? undefined : before.aboardBoxes?.[objective.id]
+  const keptAll = kept !== undefined && kept.reduce((n, s) => n + s, 0) === cmd.scu && (before.aboard[objective.id] ?? 0) === cmd.scu ? kept.length : 0
+  const boxes = named > 0 ? named : keptAll > 0 ? keptAll : splitIntoBoxes(cmd.scu, maxBoxFor(contract, allowed), allowed).length
   const side = pick ? 'pick' : 'drop'
   return {
     place,

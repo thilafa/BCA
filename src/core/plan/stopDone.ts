@@ -324,6 +324,9 @@ export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions 
       // CONFIRM STOP: an estimate (or a typed amount) is recorded as the amount loaded; a deduced amount as planned
       // (with no boxes here, by amount: stopBatch only records a leg it loads boxes of, or a typed one)
       if (value !== undefined) entered[r.legId] = value
+      // SA-R27: with the Hold's ticks the boxes ticked are what came aboard: stopBatch picks them and records the leg's
+      // amount only when every box of it was ticked. A typed SCU HERE? amount stays the owner's explicit override
+      else if (ticks && loadsOf(r).length > 0 && options.typed?.[r.legId] === undefined) continue
       else if (r.estimated || r.initial !== r.planned || loadsOf(r).length === 0) entered[r.legId] = r.initial
       continue
     }
@@ -353,12 +356,13 @@ export function stopDoneCommands(ctx: StopDoneContext, options: StopDoneOptions 
  * What the Hold's ticks amount to per row (the FINISH check's summary on the Hold): a row's ticked boxes' SCU; a row
  * the step has no boxes for keeps its planned amount.
  */
-export function valuesFromChecks(rows: readonly StopDoneRow[], plan: Pick<PlanView, 'hold'>, index: number, checks: StopChecks): Record<string, number> {
+export function valuesFromChecks(rows: readonly StopDoneRow[], plan: Pick<PlanView, 'hold'>, index: number, checks: StopChecks, typed: Readonly<Record<string, number>> = {}): Record<string, number> {
   const step = plan.hold.steps[index]
   const size = new Map(plan.hold.boxes.map((b) => [b.id, b.size]))
   const out: Record<string, number> = {}
   for (const r of rows) {
-    if (!step || r.legAmount) continue
+    // an estimated leg follows the ticks too (SA-R27), unless the owner typed its amount (that amount stands)
+    if (!step || (r.legId !== null && typed[r.legId] !== undefined)) continue
     const listed =
       r.side === 'pick'
         ? step.load.filter((id) => parseBoxId(id)?.legId === r.legId || (parseBoxId(id)?.legId === null && parseBoxId(id)?.objectiveId === r.objectiveId))

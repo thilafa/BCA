@@ -387,7 +387,7 @@ export function HoldScreen({ notice = null, pastStop = null, onClearPastStop }: 
   const finishStop = finish ? (stops[finish.index] ?? null) : null
   const finishTicks = finish && finish.index === nextIndex && step && index === nextIndex ? checks : undefined
   const finishRows = finishStop ? stopDoneRows(ctx, { typed, index: finish!.index, ...(finish!.only && { only: finish!.only }) }) : []
-  const finishShown = finishTicks ? valuesFromChecks(finishRows, plan, finish!.index, finishTicks) : {}
+  const finishShown = finishTicks ? valuesFromChecks(finishRows, plan, finish!.index, finishTicks, typed) : {}
   /** sends a stop batch; STOP ALREADY DONE (another device, a double tap) is nothing wrong */
   const sendStop = (batch: Command[], legs: string[]): void => {
     if (batch.length === 0) {

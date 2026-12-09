@@ -110,7 +110,7 @@ function time(o: Fields, key: string): { at?: string } {
 function stopTag(o: Fields): { stop?: StopTag } {
   if (o.stop === undefined) return {}
   if (!isObject(o.stop)) throw new Error('stop must be an object')
-  return { stop: { id: str(o.stop, 'id'), ...time(o.stop, 'at') } }
+  return { stop: { id: str(o.stop, 'id'), ...time(o.stop, 'at'), ...(o.stop.run !== undefined && { run: str(o.stop, 'run') }) } }
 }
 
 function contract(raw: unknown): ManualContract {
@@ -176,7 +176,7 @@ function build(raw: unknown): Command {
       return { type: raw.type, origin, objectiveId: str(raw, 'objectiveId'), scu: num(raw, 'scu'), ...boxIds(raw), ...stopTag(raw) }
     case 'stop.done': {
       if (raw.start !== undefined && typeof raw.start !== 'boolean') throw new Error('start must be a boolean')
-      return { type: raw.type, origin, id: str(raw, 'id'), place: str(raw, 'place'), ...time(raw, 'at'), ...(raw.start === true && { start: true }) }
+      return { type: raw.type, origin, id: str(raw, 'id'), place: str(raw, 'place'), ...time(raw, 'at'), ...(raw.start === true && { start: true }), ...(raw.run !== undefined && { run: str(raw, 'run') }) }
     }
     case 'departure.dismiss':
       return { type: raw.type, origin, place: str(raw, 'place') }
