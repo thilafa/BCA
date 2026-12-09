@@ -1,3 +1,5 @@
+import { reducedMotion } from '../../motion'
+
 // What the instruments share: the prototype's SVG geometry helpers, DOM writes outside React and the eased
 // motion of a tape (docs/design/flight-hud/prototype.html, the `instruments` section of its script).
 
@@ -26,7 +28,7 @@ export function writeText(el: Element | null, text: string): void {
   if (node) node.nodeValue = text
 }
 
-export const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+export { reducedMotion }
 
 /**
  * A value that eases towards its target like the prototype's needle (a fifth of the distance every 50 ms) and

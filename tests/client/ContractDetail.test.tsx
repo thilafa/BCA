@@ -855,3 +855,33 @@ describe('drawer groups (variant B)', () => {
     expect(screen.getByRole('button', { name: 'Max box size 32' }).closest('.box-sizes')).not.toBeNull()
   })
 })
+
+describe('side drawers: focus', () => {
+  it('ContractDetail takes the focus on open (on itself) and gives it back to its opener on close', () => {
+    const c = multi()
+    mockBca({}, { contracts: { [c.id]: c } })
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+    const view = render(<ContractDetail contractId={c.id} onClose={() => {}} />)
+    const drawer = screen.getByRole('dialog', { name: 'Contract CX-3000' })
+    expect(drawer).toHaveAttribute('tabindex', '-1')
+    expect(drawer).toHaveFocus()
+    view.unmount()
+    expect(opener).toHaveFocus()
+    opener.remove()
+  })
+
+  it('QuickFix takes the focus on open and gives it back on close', () => {
+    const c = multi()
+    mockBca({}, { contracts: { [c.id]: c } })
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+    const view = render(<QuickFix contractId={c.id} onClose={() => {}} />)
+    expect(screen.getByRole('dialog', { name: 'Fix contract CX-3000' })).toHaveFocus()
+    view.unmount()
+    expect(opener).toHaveFocus()
+    opener.remove()
+  })
+})

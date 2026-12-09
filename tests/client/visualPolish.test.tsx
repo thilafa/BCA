@@ -34,6 +34,8 @@ const rule = (selector: string): string => new RegExp(`${selector.replace(/[.[\]
 
 const FREIGHT = 'EXTERNAL FREIGHT ELEVATOR'
 const NONE = 'NO EXTERNAL ELEVATOR — LONG-PRESS TO OVERRIDE'
+/** the slot button's name (its popover shows NONE) */
+const NONE_BUTTON = 'NO EXTERNAL ELEVATOR — LONG-PRESS OR ENTER TO OVERRIDE'
 
 describe('elevator icon', () => {
   it('renders the icon (no text chip) with the label on aria-label', () => {
@@ -50,7 +52,7 @@ describe('elevator icon', () => {
 
   it('renders a faint text-less dashed slot when interactive without an elevator', () => {
     render(<ElevatorBadge has={false} onToggle={() => {}} />)
-    const slot = screen.getByRole('button', { name: NONE })
+    const slot = screen.getByRole('button', { name: NONE_BUTTON })
     expect(slot).toHaveClass('slot')
     expect(slot).toHaveTextContent('')
   })
@@ -75,7 +77,7 @@ describe('elevator icon', () => {
 
   it('places the popover fixed to the viewport, clamped on screen, so no scroll container clips it', () => {
     render(<ElevatorBadge has={false} onToggle={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: NONE }))
+    fireEvent.click(screen.getByRole('button', { name: NONE_BUTTON }))
     const tip = screen.getByRole('tooltip')
     expect(tip.style.visibility).not.toBe('hidden')
     expect(parseFloat(tip.style.left)).toBeGreaterThanOrEqual(8)
@@ -87,7 +89,7 @@ describe('elevator icon', () => {
 
   it('shows the override hint for the empty slot', () => {
     render(<ElevatorBadge has={false} onToggle={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: NONE }))
+    fireEvent.click(screen.getByRole('button', { name: NONE_BUTTON }))
     expect(screen.getByRole('tooltip')).toHaveTextContent(NONE)
   })
 })
@@ -166,7 +168,7 @@ describe('no NO EXT ELEV text on the screens', () => {
     mockBca({ plan: noElevatorStop() })
     render(<RouteScreen onOpenManifest={() => {}} />)
     expect(screen.queryByText(NOTHING)).toBeNull()
-    expect(screen.getByRole('button', { name: NONE })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: NONE_BUTTON })).toBeInTheDocument()
   })
 
   it('Hold', () => {

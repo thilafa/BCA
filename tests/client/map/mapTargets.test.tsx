@@ -447,6 +447,24 @@ describe('fix round 1: deep zoom without float jitter, surface places zoom to th
     expect(vuur.d).toBeCloseTo(4 * 2.5 * 0.45e-3, 9)
   })
 
+  it('with reduced motion a zoom lands at once: the first frame is already there, no flight', async () => {
+    vi.spyOn(performance, 'now').mockImplementation(() => 1000)
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(prefers-reduced-motion: reduce)', media: q, addEventListener: () => {}, removeEventListener: () => {} }))
+    try {
+      const m = await mountNear(15)
+      await m.body('pyro-vuur', 'click', 'mouse')
+      fireEvent.click(button(m.card()!, 'Ashland'))
+      await m.settle()
+      // no time passes: a frame lands the camera
+      await m.r.advanceFrames(2, 16)
+      const vuur = lookingAt([40.3, 0, 0])
+      expect(vuur.off).toBeLessThan(1e-6)
+      expect(vuur.d).toBeCloseTo(4 * 2.5 * 0.45e-3, 9)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('a zoom deep into the system view moves the floating origin to the target: the places and the route are drawn relative to it, where they are', async () => {
     let now = 1000
     vi.spyOn(performance, 'now').mockImplementation(() => now)

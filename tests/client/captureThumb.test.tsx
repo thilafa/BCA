@@ -35,6 +35,18 @@ describe('CaptureThumb', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('the full-size view holds the focus on CLOSE (Tab wraps) and gives it back to VIEW on close', () => {
+    render(<CaptureThumb readId="read-1" />)
+    const view = screen.getByRole('button', { name: 'VIEW' })
+    view.focus()
+    fireEvent.click(view)
+    const close = screen.getByRole('button', { name: 'CLOSE' })
+    expect(close).toHaveFocus()
+    expect(fireEvent.keyDown(close, { key: 'Tab' })).toBe(false)
+    fireEvent.click(close)
+    expect(view).toHaveFocus()
+  })
+
   it('CLOSE closes the full-size view', () => {
     render(<CaptureThumb readId="read-1" />)
     fireEvent.click(screen.getByRole('button', { name: 'VIEW' }))

@@ -342,6 +342,59 @@ describe('guarded keys', () => {
     await settle()
     expect(flightAction).not.toHaveBeenCalled()
   })
+
+  it('each key is described as HOLD 2 S (hidden text, for a screen reader)', () => {
+    setup(frameOf())
+    render(<ShipView />)
+    expect(eject()).toHaveAccessibleDescription('HOLD 2 S')
+    expect(screen.getByRole('button', { name: 'EXIT' })).toHaveAccessibleDescription('HOLD 2 S')
+  })
+
+  it('the keyboard holds too: Space or Enter held 2 s sends once; auto-repeat restarts nothing', async () => {
+    const { flightAction } = setup(frameOf())
+    render(<ShipView />)
+    fireEvent.keyDown(eject(), { key: ' ' })
+    expect(eject()).toHaveClass('hold')
+    act(() => vi.advanceTimersByTime(1000))
+    fireEvent.keyDown(eject(), { key: ' ', repeat: true })
+    act(() => vi.advanceTimersByTime(999))
+    await settle()
+    expect(flightAction).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(1))
+    await settle()
+    expect(flightAction.mock.calls).toEqual([['eject', undefined, undefined]])
+    fireEvent.keyUp(eject(), { key: ' ' })
+    fireEvent.keyDown(screen.getByRole('button', { name: 'EXIT' }), { key: 'Enter' })
+    act(() => vi.advanceTimersByTime(2000))
+    await settle()
+    expect(flightAction.mock.calls).toEqual([
+      ['eject', undefined, undefined],
+      ['exit', undefined, undefined]
+    ])
+  })
+
+  it('releasing the key, or the focus leaving, before 2 s cancels the keyboard hold', async () => {
+    const { flightAction } = setup(frameOf())
+    render(<ShipView />)
+    fireEvent.keyDown(eject(), { key: 'Enter' })
+    act(() => vi.advanceTimersByTime(1500))
+    fireEvent.keyUp(eject(), { key: 'Enter' })
+    expect(eject()).not.toHaveClass('hold')
+    fireEvent.keyDown(eject(), { key: ' ' })
+    act(() => vi.advanceTimersByTime(1500))
+    fireEvent.blur(eject())
+    expect(eject()).not.toHaveClass('hold')
+    act(() => vi.advanceTimersByTime(5000))
+    await settle()
+    expect(flightAction).not.toHaveBeenCalled()
+  })
+
+  it('other keys start no hold', () => {
+    setup(frameOf())
+    render(<ShipView />)
+    fireEvent.keyDown(eject(), { key: 'a' })
+    expect(eject()).not.toHaveClass('hold')
+  })
 })
 
 describe('a guarded hold is abandoned when its continuity is lost (I3)', () => {

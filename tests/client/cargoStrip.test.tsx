@@ -52,7 +52,7 @@ describe('the CARGO strip', () => {
   it('MANIFEST / ROUTE / HOLD: the current view is pressed and a press goes to that view', () => {
     const onGo = vi.fn()
     render(<CargoStrip view="cargo/route" onGo={onGo} onAddContract={() => {}} />)
-    const views = screen.getByRole('group', { name: 'Cargo view' })
+    const views = screen.getByRole('navigation', { name: 'Cargo views' })
     expect(within(views).getByRole('button', { name: 'ROUTE' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(views).getByRole('button', { name: 'MANIFEST' })).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(within(views).getByRole('button', { name: 'HOLD' }))
@@ -62,9 +62,9 @@ describe('the CARGO strip', () => {
   it('the segmented control switches the shell between the CARGO views', async () => {
     startAt('cargo/manifest')
     render(<App />)
-    fireEvent.click(within(screen.getByRole('group', { name: 'Cargo view' })).getByRole('button', { name: 'ROUTE' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Cargo views' })).getByRole('button', { name: 'ROUTE' }))
     expect(screen.getByTestId('view-label')).toHaveTextContent('CARGO › ROUTE')
-    fireEvent.click(within(screen.getByRole('group', { name: 'Cargo view' })).getByRole('button', { name: 'HOLD' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Cargo views' })).getByRole('button', { name: 'HOLD' }))
     expect(screen.getByTestId('view-label')).toHaveTextContent('CARGO › HOLD')
   })
 })

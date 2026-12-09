@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { placePopover } from './popoverPlacement'
 
-export interface LabelPopover {
+export interface LabelPopover<T extends HTMLElement = HTMLSpanElement> {
   /** attach to the element the popover is anchored to (its outside-tap boundary) */
-  root: React.RefObject<HTMLSpanElement | null>
+  root: React.RefObject<T | null>
   setOpen: (open: boolean) => void
   /** the popover element while open, else false */
   popover: React.ReactNode
@@ -13,8 +13,8 @@ export interface LabelPopover {
  * A label popover (hover, or tap): fixed to the viewport so no scroll container clips it,
  * right-aligned to the anchor and clamped on screen; an outside tap or a scroll dismisses it.
  */
-export function useLabelPopover(label: string): LabelPopover {
-  const root = useRef<HTMLSpanElement>(null)
+export function useLabelPopover<T extends HTMLElement = HTMLSpanElement>(label: string): LabelPopover<T> {
+  const root = useRef<T>(null)
   const pop = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)

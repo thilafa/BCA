@@ -44,6 +44,20 @@ body {
   font-size: 18px;
 }
 
+/* text for a screen reader only: in the accessibility tree, never drawn */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* the browser's default placeholder grey is under 4.5:1 on --bg */
 ::placeholder {
   color: var(--text-2);
@@ -1810,6 +1824,17 @@ button.primary {
   color: var(--tag);
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/* the name as a button (a stop list that selects on the map): drawn exactly as the plain name */
+button.stop-name {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  line-height: inherit;
 }
 
 /* PICK | DROP: two equal blocks, the SCU large, the boxes muted below */

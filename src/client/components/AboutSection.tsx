@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { CHANGE_ON_PC, type UpdateStatus } from '@shared/protocol'
 import type { AckResult } from '../connection'
 import { ErrorBanner } from './banners'
+import { trapTab, useModalFocus } from '../nav/modalFocus'
 import { updateStateWords } from './UpdateChip'
 
 export const UNOFFICIAL_NOTICE = 'BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or Roberts Space Industries.'
@@ -19,7 +20,8 @@ function NoticesModal({ onClose }: { onClose: () => void }): React.JSX.Element {
   const titleId = useId()
   const closeRef = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => closeRef.current?.focus(), [])
+  // focus on CLOSE while open, back to NOTICES after; Tab stays inside (trapTab)
+  useModalFocus(true, { initial: () => closeRef.current })
 
   useEffect(() => {
     const controller = new AbortController()
@@ -47,7 +49,7 @@ function NoticesModal({ onClose }: { onClose: () => void }): React.JSX.Element {
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="notices-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div className="notices-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={trapTab}>
         <div className="notices-head">
           <h2 id={titleId} className="label">
             THIRD-PARTY NOTICES

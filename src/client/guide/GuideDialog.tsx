@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useBca } from '../BcaProvider'
+import { trapTab, useModalFocus } from '../nav/modalFocus'
 import { HELP } from '../help/helpText'
 import { guideSteps, type GuideStep, type GuideTarget } from './guideModel'
 import { EXPLAINERS, GUIDE, type ExplainerId } from './guideText'
@@ -53,7 +54,8 @@ export function GuideDialog({ onClose, onGo }: { onClose: () => void; onGo: (t: 
   const bodyRef = useRef<HTMLDivElement>(null)
   const cardRefs = useRef<Partial<Record<ExplainerId, HTMLButtonElement | null>>>({})
 
-  useEffect(() => closeRef.current?.focus(), [])
+  // focus on CLOSE while open, back to where it was after; Tab stays inside (trapTab)
+  useModalFocus(true, { initial: () => closeRef.current })
 
   // Escape is the guide's alone: window listeners under it (the Route map card, the Hold pin and move) never see it.
   // Listening on document, the last stop before window, keeps other document listeners (a help tip's) working.
@@ -88,7 +90,7 @@ export function GuideDialog({ onClose, onGo }: { onClose: () => void; onGo: (t: 
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="guide-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div className="guide-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={trapTab}>
         <div className="guide-head">
           <h2 id={titleId} className="label guide-title">
             {GUIDE.title}

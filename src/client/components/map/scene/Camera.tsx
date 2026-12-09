@@ -8,6 +8,7 @@ import { MOUSE, Quaternion, TOUCH, Vector3, type PerspectiveCamera } from 'three
 import { clampToBox, clipPlanes, flyPose, lineFlightPose, mapCameraFrame, neighbourhoodFrame, worldPerPixel, type Pose, type V3 } from '../mapGeometry'
 import { orbitPivot, pivotShift } from '../mapOrbit'
 import type { Px } from '../mapPointer'
+import { reducedMotion } from '../../../motion'
 import { leastZoomDistance, nextOrigin, pinchAnchor, refuseMove, retargetOnPlane, steadyMinDistance, wheelZoom, zoomLanding, zoomSubjectAt, zoomSubjectUnder, type ZoomScale, type ZoomSubject, type ZoomView } from '../mapZoom'
 import { FOV, ORIGIN, VIEW_DIR, scratch, useScreenPx, type OrbitHandle, type WorldMarker } from './kit'
 
@@ -327,7 +328,7 @@ export interface CameraRigProps {
   onRebase?: (origin: V3) => void
 }
 
-/** how long (ms) a FOCUS flight takes (a double click, a FOCUS row): a quick shortcut, not a show */
+/** how long (ms) a FOCUS flight takes (a double click, a FOCUS row): a quick shortcut, not a show; none with reduced motion */
 export const FLY_MS = 450
 
 /** the box around some points */
@@ -447,7 +448,8 @@ export function CameraRig({ viewKey, min, max, radius, markers, route, command, 
   useFrame(() => {
     const f = flying.current
     if (f) {
-      const t = (performance.now() - f.t0) / FLY_MS
+      // reduced motion: the flight lands on its first frame
+      const t = reducedMotion() ? 1 : (performance.now() - f.t0) / FLY_MS
       if (t >= 1) {
         land()
         camera.position.set(...f.to.position)

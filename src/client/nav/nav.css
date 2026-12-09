@@ -204,6 +204,8 @@
 /* the update chip (a button after the ship chip) paints over the ship's hit area where a wrapped row meets it */
 .bca-menu .chip-update {
   position: relative;
+  /* a button drawn as its neighbours: no button panel fill */
+  background: none;
 }
 
 .bca-menu-home {

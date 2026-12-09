@@ -38,13 +38,14 @@ export function CargoStrip({ navKey, view, onGo, onAddContract }: CargoStripProp
           </span>
         </>
       )}
-      <div className="cargo-nav-views" role="group" aria-label="Cargo view">
+      {/* the strip's own navigation (a landmark): the same flex box the switcher always was */}
+      <nav className="cargo-nav-views" aria-label="Cargo views">
         {CARGO_VIEWS.map((v) => (
           <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => onGo(v.id)}>
             {v.label}
           </button>
         ))}
-      </div>
+      </nav>
       <button type="button" className="primary cargo-nav-add" onClick={onAddContract}>
         + CONTRACT
       </button>

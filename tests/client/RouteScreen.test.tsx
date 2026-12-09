@@ -462,8 +462,8 @@ describe('SystemChart', () => {
 
   it('switches system with the tabs and defaults to the next stop system', () => {
     render(<SystemChart plan={plan} locations={locations} currentLocation={null} />)
-    expect(screen.getByRole('tab', { name: 'STANTON' })).toHaveAttribute('aria-selected', 'true')
-    fireEvent.click(screen.getByRole('tab', { name: 'PYRO' }))
+    expect(screen.getByRole('button', { name: 'STANTON' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'PYRO' }))
     expect(screen.getAllByTestId('chart-stop')).toHaveLength(1)
     expect(screen.queryByTestId('chart-gate')).toBeNull()
   })

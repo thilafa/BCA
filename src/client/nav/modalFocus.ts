@@ -48,3 +48,14 @@ export function useModalFocus(open: boolean, opts: ModalFocusOptions): void {
     }
   }, [open])
 }
+
+/**
+ * A side drawer (role=dialog, not modal: Esc closes it, the page stays usable): while `open`, the focus moves into the
+ * drawer itself (give it tabIndex={-1}; no ring for a scripted focus) and, when it closes, back to what opened it.
+ * Returns the ref for the drawer's element.
+ */
+export function useDrawerFocus<T extends HTMLElement = HTMLElement>(open = true): React.RefObject<T | null> {
+  const ref = useRef<T>(null)
+  useModalFocus(open, { initial: () => ref.current, focusVisible: false })
+  return ref
+}
