@@ -142,9 +142,9 @@
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  /* 14 px clear above and below: the ship chip's 56 px hit area stops short of the close button and HOME */
-  margin-top: 2px;
-  margin-bottom: 8px;
+  /* 16 px clear above and below: the ship chip's 60 px hit area stops short of the close button and HOME */
+  margin-top: 4px;
+  margin-bottom: 10px;
 }
 
 .bca-menu .chip {
@@ -188,9 +188,11 @@
   text-overflow: ellipsis;
 }
 
-/* the ship chip is a button: it looks like its neighbours, with a 56 px hit area around it */
+/* the ship chip is a button: it looks like its neighbours, with a 60 px hit area around it (56 with room for
+   sub-pixel rows), above the passive chips beside it */
 .bca-menu .chip-ship {
   position: relative;
+  z-index: 1;
   min-width: 0;
   background: none;
 }
@@ -198,12 +200,13 @@
 .bca-menu .chip-ship::after {
   content: '';
   position: absolute;
-  inset: -14px 0;
+  inset: -16px 0;
 }
 
 /* the update chip (a button after the ship chip) paints over the ship's hit area where a wrapped row meets it */
 .bca-menu .chip-update {
   position: relative;
+  z-index: 2;
   /* a button drawn as its neighbours: no button panel fill */
   background: none;
 }
@@ -240,7 +243,8 @@
   color: var(--cyan);
 }
 
-/* a view: 40 px drawn, its hit area 8 px above and below (56 px); views sit 16 px apart so the areas never meet */
+/* a view: 40 px drawn, its hit area 9 px above and below (58 px: 56 with room for sub-pixel rows); views sit 18 px
+   apart so the areas never meet */
 .bca-menu-item {
   all: unset;
   cursor: pointer;
@@ -258,11 +262,11 @@
 .bca-menu-item::after {
   content: '';
   position: absolute;
-  inset: -8px 0;
+  inset: -9px 0;
 }
 
 .bca-menu-item + .bca-menu-item {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .bca-menu-item.lit {
@@ -343,7 +347,12 @@
   text-transform: uppercase;
   color: var(--steel);
   white-space: nowrap;
-  overflow: hidden;
+  /* sideways a narrow screen still cuts the row at the panel (no sideways scroll); up and down the views' 56 px hit
+     areas reach out of the 44 px strip, and the strip stacks above the screen below it (later in the page) */
+  overflow-x: clip;
+  overflow-y: visible;
+  position: relative;
+  z-index: 1;
 }
 
 .view-strip-label {
