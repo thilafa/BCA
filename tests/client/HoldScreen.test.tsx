@@ -924,7 +924,7 @@ describe('the shared hold camera', () => {
 })
 
 describe('hold cockpit: the side column tools and STOP COMPLETE', () => {
-  const rule = (selector: string): string => new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+  const rule = (selector: string): string => new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css.replace(/\r\n/g, '\n'))?.[1] ?? ''
 
   it('has no bottom bar: UNDO and MORE ▾ head the side column, STOP COMPLETE is its sticky foot', () => {
     mockBca()
