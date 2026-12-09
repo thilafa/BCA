@@ -2750,7 +2750,7 @@ button.stop-name {
 }
 
 .hold-legend {
-  /* a column beside the canvas, not over it: the camera fit fills the canvas edge to edge */
+  /* the scale; the Hold cockpit floats it in the 3D view's bottom-right corner (.hold-overlay .hold-legend) */
   flex: none;
   align-self: flex-end;
   display: grid;
@@ -2983,8 +2983,9 @@ button.stop-name {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 20px;
-  padding: 12px 20px;
+  gap: 8px 20px;
+  /* slim (hold cockpit): the 56 px arrows set the height, about 72 px */
+  padding: 8px 20px;
 }
 
 .stop-heading {
@@ -3038,7 +3039,7 @@ button.stop-name {
 
 .hold-fixed > .banner,
 .hold-fixed > .stop-header,
-.hold-fixed > .bottom-bar {
+.hold-fixed > .hold-side-tools {
   flex-shrink: 0;
 }
 
@@ -3083,6 +3084,251 @@ button.stop-name {
 
 .hold-none {
   margin: auto;
+}
+
+/*
+ * Hold cockpit: the 3D view fills its panel edge to edge (inside the 1px chamfered border) and everything else floats
+ * over it in .hold-overlay, so lines coming and going never resize the canvas (HWC-R7). The overlay is a grid over the
+ * whole view: the head (toolbar row, status lines, cargo chips) top-left, the destination chips on the right below the
+ * head, the issues and the grid source bottom-left, the scale bottom-right. It lets every drag through to the canvas;
+ * only its controls take the pointer. Scoped to .hold-cockpit: the held stop view and the calibration tool keep theirs.
+ */
+.hold-stage.hold-cockpit {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 0;
+  padding: 1px;
+}
+
+.hold-cockpit > .hold-viewport {
+  display: block;
+  min-height: 0;
+}
+
+.hold-cockpit .hold-canvas {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  min-height: 0;
+}
+
+.hold-cockpit .hold-none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.hold-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 8px;
+  pointer-events: none;
+  /* the foot's height cap is a share of the view (cqh) */
+  container-type: size;
+}
+
+.hold-overlay :is(button, input, select, .tip-anchor) {
+  pointer-events: auto;
+}
+
+.hold-overlay-head {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* one row; it wraps to a second only when the width demands it (a tablet) */
+.hold-overlay .hold-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* a control group over the 3D: the panel's colour, translucent, the scene blurred behind */
+.hold-float,
+.hold-float-line,
+.hold-overlay .cargo-strip,
+.hold-grids-source {
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.hold-float {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+}
+
+.hold-float .color-by {
+  margin: 0 0 0 6px;
+}
+
+/* a status line under the toolbar (hologram estimate or note, the move hint): as wide as its text */
+.hold-overlay .hold-float-line,
+.hold-overlay .hold-grids-source {
+  align-self: flex-start;
+}
+
+.hold-float-line {
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 10px;
+}
+
+.hold-overlay .cargo-strip {
+  max-width: 100%;
+  padding: 4px;
+  pointer-events: auto;
+}
+
+.hold-overlay-right {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  justify-content: flex-end;
+  min-height: 0;
+}
+
+.hold-overlay .hold-chips {
+  position: static;
+  align-items: flex-end;
+  max-width: 260px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.hold-overlay-foot {
+  grid-column: 1;
+  grid-row: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: min(720px, 100%);
+  min-width: 0;
+  max-height: 45cqh;
+}
+
+.hold-overlay .hold-issues {
+  position: static;
+  width: 100%;
+  max-height: none;
+  min-height: 0;
+  flex: 0 1 auto;
+}
+
+.hold-grids-source {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.hold-overlay .hold-legend {
+  grid-column: 2;
+  grid-row: 3;
+  align-self: end;
+  justify-self: end;
+}
+
+/* the canvas's own notes: the hologram's state centred at the foot, clear of the issues and the scale */
+.hold-cockpit .hold-holo-note {
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* ROTATE while a box is moved, and the refused-move note: above the overlay (the scale shares ROTATE's corner) */
+.hold-cockpit .hold-turn,
+.hold-cockpit .hold-move-note {
+  z-index: 5;
+}
+
+/* the side column's head: UNDO and MORE ▾, right-aligned (as Route's .route-side-tools) */
+.hold-side-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.hold-side-tools .undo-button,
+.hold-more-button {
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.hold-more {
+  position: relative;
+}
+
+.hold-more-button.on {
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+
+.hold-more-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+.hold-more-menu button {
+  min-height: var(--touch);
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  text-align: left;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.hold-more-menu button:last-child {
+  border-bottom: 0;
+}
+
+.hold-more-menu button:disabled {
+  color: var(--text-2);
+  cursor: default;
+}
+
+/* STOP COMPLETE at the foot of the side column, full width, always on view while the lists scroll */
+.hold-side-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex-shrink: 0;
+  margin-top: auto;
+  padding-top: 8px;
+  background: var(--bg);
+}
+
+.hold-side-foot .stop-complete {
+  width: 100%;
+  min-height: 64px;
 }
 
 .hold-side {
@@ -5029,16 +5275,6 @@ p.red {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-/* Hold's UNDO sits in the bottom bar like its neighbours: its tip anchor takes the button's share of the row */
-.bottom-bar > .tip-anchor {
-  display: flex;
-  flex: 1;
-}
-
-.bottom-bar > .tip-anchor > button {
-  flex: 1;
 }
 
 /* UNDO at the head of the Route's side column (stop advance §3.3), the same button as the Manifest's */

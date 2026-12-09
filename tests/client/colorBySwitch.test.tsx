@@ -9,7 +9,7 @@ import { HELP } from '../../src/client/help/helpText'
 import { objective } from '../builders'
 import { bcaApi, contract, holdViewOf, line, planView } from './bcaFixtures'
 
-// COLOR BY · LOCATION | CARGO heads the cargo strip (LCC-R14). LOCATION keeps today's screen (destination chips as the
+// COLOR BY · LOCATION | CARGO ends the Hold's toolbar row (LCC-R14; hold cockpit). LOCATION keeps today's screen (destination chips as the
 // legend); CARGO paints boxes by commodity, and the cargo chips carry the swatches. A box tapped in 3D isolates its
 // colour group (LCC-R18): its commodity in CARGO, its destination in LOCATION.
 
@@ -63,7 +63,9 @@ function open(phase: 'BEFORE' | 'AFTER LOADING' = 'AFTER LOADING'): void {
   fireEvent.click(screen.getByRole('button', { name: phase }))
 }
 const strip = (): HTMLElement => screen.getByRole('navigation', { name: 'Cargo' })
-const colorBy = (): HTMLElement => within(strip()).getByRole('group', { name: 'Color by' })
+// hold cockpit: COLOR BY sits in the toolbar row over the 3D view, the cargo chips below it
+const toolbar = (): HTMLElement => document.querySelector<HTMLElement>('.hold-stage .hold-toolbar')!
+const colorBy = (): HTMLElement => within(toolbar()).getByRole('group', { name: 'Color by' })
 const mode = (name: 'LOCATION' | 'CARGO'): HTMLElement => within(colorBy()).getByRole('button', { name })
 const chips = (): HTMLElement[] => [...strip().querySelectorAll<HTMLElement>('.hold-chip')]
 const chip = (name: RegExp): HTMLElement => chips().find((c) => name.test(c.textContent ?? ''))!
@@ -71,11 +73,12 @@ const destinations = (): HTMLElement | null => screen.queryByRole('navigation', 
 const bright = (): string[] => [...(last().bright ?? [])].sort()
 
 describe('COLOR BY · LOCATION | CARGO on the Hold screen', () => {
-  it('the switch sits first in the strip, LOCATION pressed by default, both buttons at least touch-target', () => {
+  it('the switch ends the toolbar row (hold cockpit), LOCATION pressed by default, both buttons at least touch-target', () => {
     open()
-    const first = strip().firstElementChild!
-    expect(first).toHaveClass('color-by')
-    expect(first).toHaveTextContent(/^COLOR BY/)
+    const switchEl = toolbar().lastElementChild!.firstElementChild!
+    expect(switchEl).toHaveClass('color-by')
+    expect(switchEl).toHaveTextContent(/^COLOR BY/)
+    expect(within(strip()).queryByRole('group', { name: 'Color by' })).toBeNull()
     expect(mode('LOCATION')).toHaveAttribute('aria-pressed', 'true')
     expect(mode('CARGO')).toHaveAttribute('aria-pressed', 'false')
     expect(mode('LOCATION')).toHaveClass('touch-target')
@@ -166,17 +169,16 @@ describe('COLOR BY · LOCATION | CARGO on the Hold screen', () => {
     expect(last().fadeOthers).toBe(true)
   })
 
-  it('with no box on view the strip shows the switch alone (no Cargo chips)', () => {
+  it('with no box on view there is no Cargo strip; the switch stays in the toolbar', () => {
     open('BEFORE')
-    expect(strip()).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Cargo' })).toBeNull()
     expect(colorBy()).toBeInTheDocument()
-    expect(chips()).toHaveLength(0)
-    expect(within(strip()).queryByText('CARGO', { selector: '.cargo-strip-label' })).toBeNull()
+    expect(screen.queryByText('CARGO', { selector: '.cargo-strip-label' })).toBeNull()
   })
 
   it("the switch and its tip: HELP['hold.colorBy'] is used", () => {
     open()
-    expect(within(strip()).getByText('COLOR BY')).toBeInTheDocument()
+    expect(within(toolbar()).getByText('COLOR BY')).toBeInTheDocument()
     expect(HELP['hold.colorBy'].title).toBe('COLOR BY')
     expect(HELP['hold.colorBy'].body).toMatch(/LOCATION/)
     expect(HELP['hold.colorBy'].body).toMatch(/CARGO/)

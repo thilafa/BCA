@@ -1,7 +1,7 @@
 {
   "name": "bca",
   "productName": "BCA",
-  "version": "0.3.16",
+  "version": "0.3.17",
   "license": "MIT",
   "description": "Beskar Companion App - Star Citizen companion: hauling planner and ship HUD",
   "private": true,

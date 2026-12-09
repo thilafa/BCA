@@ -13,6 +13,8 @@ import {
   dimmedFill,
   faceLabelPlanes,
   frameBounds,
+  rigBounds,
+  insetView,
   floorGridSegments,
   heightRuler,
   holdBounds,
@@ -667,6 +669,37 @@ describe('framing with the ship hologram (Polish 2 §3, controller check)', () =
     }
   })
 
+  it('hold cockpit: the view frames the grids and marks, not the hull; the clip bounds still hold the hull', () => {
+    const marks: Vec3[] = [
+      [-2, 0, -36],
+      [2, 1, -34]
+    ]
+    const { fit, clip } = rigBounds(grids, true, undefined, hull, marks)
+    expect(fit).toEqual(frameBounds(grids, true, undefined, marks))
+    for (const c of [...holdBounds(grids, true).corners, ...marks]) expect(clip.corners).toContainEqual(c)
+    for (const c of hull) expect(clip.corners).toContainEqual(c)
+    // without a hull both are the same bounds
+    const bare = rigBounds(grids, true, undefined, undefined, marks)
+    expect(bare.clip).toBe(bare.fit)
+    for (const view of views) {
+      const frame = cameraFrame(view, fit, 45, 1.6)
+      // the cargo is framed; the hull bleeds out of the view
+      for (const c of fit.corners) expect(inView(frame, 1.6, c), `${view} ${c}`).toBe(true)
+      expect(hull.some((c) => !inView(frame, 1.6, c)), view).toBe(true)
+      // the cargo fills more of the view than when the hull was framed
+      const hullFramed = cameraFrame(view, frameBounds(grids, true, undefined, [...hull, ...marks]), 45, 1.6)
+      const d = (f: { position: Vec3; target: Vec3 }) => Math.hypot(f.position[0] - f.target[0], f.position[1] - f.target[1], f.position[2] - f.target[2])
+      expect(d(frame), view).toBeLessThan(d(hullFramed))
+      // near and far, from the cargo frame, hold every hull corner
+      const planes = cameraClip(frame, clip)
+      const dist = (c: Vec3) => Math.hypot(c[0] - frame.position[0], c[1] - frame.position[1], c[2] - frame.position[2])
+      for (const c of hull) {
+        expect(dist(c), view).toBeGreaterThan(planes.near)
+        expect(dist(c), view).toBeLessThan(planes.far)
+      }
+    }
+  })
+
   it('near and far hold the hull and the grids from any view, also zoomed out as far as allowed', () => {
     const bounds = frameBounds(grids, true, undefined, hull)
     for (const view of views) {
@@ -683,5 +716,17 @@ describe('framing with the ship hologram (Polish 2 §3, controller check)', () =
       // the limit leaves room to step back from the framed view
       expect(clip.maxDistance, view).toBeGreaterThan(2 * dist(frame.position, frame.target))
     }
+  })
+})
+
+describe('insetView (hold cockpit band)', () => {
+  it('no band: the canvas itself; a band: the free part below it, its frame shifted down by half the band', () => {
+    expect(insetView(45, 800, 600, 0)).toEqual({ fovDeg: 45, aspect: 800 / 600, offsetY: -0 })
+    const v = insetView(45, 800, 600, 150)
+    expect(Math.tan((v.fovDeg * Math.PI) / 360)).toBeCloseTo(Math.tan((45 * Math.PI) / 360) * 0.75)
+    expect(v.aspect).toBeCloseTo(800 / 450)
+    expect(v.offsetY).toBe(-75)
+    // a band taller than the canvas never leaves less than a fifth of it
+    expect(insetView(45, 800, 600, 900).offsetY).toBeCloseTo(-240)
   })
 })
