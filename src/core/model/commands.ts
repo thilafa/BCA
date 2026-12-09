@@ -142,6 +142,11 @@ export type Command =
   | { type: 'stop.done'; origin: Origin; id: string; place: string; at?: string; start?: boolean; run?: string }
   /** the game log saw the ship leave a place with stop work not recorded (the departure card); one per place */
   | { type: 'stop.left'; origin: 'log'; place: string; at: string; scu: number; since?: string | null; visit?: string; parts?: string[] }
+  /**
+   * first in every stop batch (plan/stopVisit withVisit): the run the batch was built in. Refused when another run is
+   * current, so the whole batch is refused before any command of it applies, whatever kinds it holds (SA-R31)
+   */
+  | { type: 'stop.run'; origin: Origin; run: string }
   /** NOT DONE on the departure card: the work stays pending, the card goes */
   | { type: 'departure.dismiss'; origin: 'user'; place: string }
   | { type: 'route.setManualOrder'; origin: 'user'; order: string[] | null }
@@ -1283,6 +1288,8 @@ function reduce(state: AppState, cmd: Command, ref: ReferenceData, now: string):
       return locationFromLog(state, cmd, ref)
     case 'stop.done':
       return finishStop(state, cmd, ref, now)
+    case 'stop.run':
+      return typeof cmd.run === 'string' && !wrongRun(state, cmd.run) ? ok(state) : fail(STOP_FROM_ANOTHER_RUN)
     case 'stop.left':
       return recordDeparture(state, cmd, ref)
     case 'departure.dismiss': {

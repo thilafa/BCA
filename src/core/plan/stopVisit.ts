@@ -109,7 +109,15 @@ const tagOf = (visit: StopVisit): StopTag => ({ id: visit.id, ...(visit.at !== u
 /** A batch's cargo commands tagged with the visit; `finish`: `stop.done` closes it (last, so a refusal undoes it all). */
 export function withVisit(batch: readonly Command[], visit: StopVisit, finish: boolean): Command[] {
   const tag = tagOf(visit)
-  const tagged = batch.map((c): Command => (c.type === 'cargo.pickedUp' || c.type === 'cargo.delivered' ? { ...c, stop: tag } : c))
+  // the batch-level run guard first (SA-R31): a batch of an archived run is refused before any of it applies, even one
+  // with no cargo (a NONE HERE is only leg.setScu)
+  const guard: Command[] = visit.run !== undefined ? [{ type: 'stop.run', origin: 'user', run: visit.run }] : []
+  const body = batch.map((c): Command => (c.type === 'cargo.pickedUp' || c.type === 'cargo.delivered' ? { ...c, stop: tag } : c))
+  // after a GAME LOG line's own completions (a second device still fails on those first, ALREADY CONFIRMED); the batch is
+  // atomic, so nothing of it applies either way
+  let at = 0
+  while (at < body.length && body[at]!.type === 'log.completionHandled' && (body[at] as { quiet?: boolean }).quiet !== true) at++
+  const tagged = [...body.slice(0, at), ...guard, ...body.slice(at)]
   if (!finish) return tagged
   return [...tagged, { type: 'stop.done', origin: 'user', id: visit.id, place: visit.place, ...(visit.at !== undefined && { at: visit.at }), start: visit.start, ...(visit.run !== undefined && { run: visit.run }) }]
 }

@@ -393,7 +393,8 @@ export function confirmLegCommands(
   // the stop's completion with only this leg, at the owner's amount
   if (done) return stopCompleteCommands(step, stop, { unload: [], load: [] }, stop.locationId, { state, hold, entered: { [legId]: scu }, ...(visit && { visit }) })
   const setScu: Command = { type: 'leg.setScu', origin: 'user', objectiveId, legId, scu }
-  if (scu <= 0) return [setScu]
+  // NONE HERE (0) too goes through the visit: its run guard (SA-R31)
+  if (scu <= 0) return visit ? withVisit([setScu], visit, false) : [setScu]
   const { boxIds, placements } = legPickupBoxes(step, legId, scu, hold)
   const batch: Command[] = [{ type: 'cargo.pickedUp', origin: 'user', objectiveId, legId, scu, boxIds, placements }, setScu]
   const all = [...batch, ...settledCompletions(state, stop.locationId, batch)]

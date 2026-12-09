@@ -178,6 +178,8 @@ function build(raw: unknown): Command {
       if (raw.start !== undefined && typeof raw.start !== 'boolean') throw new Error('start must be a boolean')
       return { type: raw.type, origin, id: str(raw, 'id'), place: str(raw, 'place'), ...time(raw, 'at'), ...(raw.start === true && { start: true }), ...(raw.run !== undefined && { run: str(raw, 'run') }) }
     }
+    case 'stop.run':
+      return { type: raw.type, origin, run: str(raw, 'run') }
     case 'departure.dismiss':
       return { type: raw.type, origin, place: str(raw, 'place') }
     case 'route.setManualOrder': {

@@ -177,6 +177,8 @@ describe('parseClientCommand: stop visits (stop advance)', () => {
     expect(parseClientCommand({ type: 'stop.done', id: 'Port Tressler#1', place: 'Port Tressler', start: true, run: 'run-1' })).toEqual({
       command: { type: 'stop.done', origin: 'user', id: 'Port Tressler#1', place: 'Port Tressler', start: true, run: 'run-1' }
     })
+    expect(parseClientCommand({ type: 'stop.run', origin: 'log', run: 'run-1' })).toEqual({ command: { type: 'stop.run', origin: 'user', run: 'run-1' } })
+    expect('error' in parseClientCommand({ type: 'stop.run' })).toBe(true)
     expect('error' in parseClientCommand({ type: 'stop.left', place: 'Port Tressler', at: '2026-12-08T20:00:00.000Z', scu: 1 })).toBe(true)
   })
 })

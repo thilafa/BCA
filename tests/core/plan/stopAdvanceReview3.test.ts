@@ -6,8 +6,9 @@ import type { Command } from '@core/model/commands'
 import { Store } from '@core/model/store'
 import { emptyState, type AppState, type PickupLeg } from '@core/model/types'
 import { nextStopIndex } from '@core/plan/buildPlan'
-import { allChecked } from '@core/plan/stopCommands'
+import { allChecked, confirmLegCommands } from '@core/plan/stopCommands'
 import { stopDoneCommands, stopDoneRows, valuesFromChecks } from '@core/plan/stopDone'
+import { stopVisit } from '@core/plan/stopVisit'
 import { DEFAULT_COSTS } from '@core/plan/travel'
 
 const ref = loadReferenceData(resolve(__dirname, '../../../data/reference'))
@@ -145,5 +146,31 @@ describe('finding 4: a completion counts the boxes kept aboard', () => {
     ok(store.dispatch({ type: 'contract.ended', origin: 'user', id: 'K', status: 'completed' }))
     const drop = store.state.run!.stops.flatMap((s) => s.cargo).find((c) => c.side === 'drop')!
     expect(drop).toMatchObject({ scu: 16, boxes: 3 })
+  })
+})
+
+describe('residual of finding 3: a cargo-free stop batch belongs to its run too', () => {
+  it('a delayed NONE HERE (only leg.setScu 0) built before ARCHIVE RUN is refused after it; the 16 SCU collected stay', () => {
+    const { store } = clocked()
+    ok(store.dispatchAll([
+      { type: 'ship.select', origin: 'user', name: SHIP },
+      { type: 'location.setCurrent', origin: 'user', id: A },
+      manual('K', [{ commodity: 'Iron', scuTotal: 64, destination: D, pickups: [leg('K:0~p0', A), leg('K:0~p1', B)] }]),
+      manual('L', [{ commodity: 'Gold', scuTotal: 16, destination: D, pickups: [leg('L:0~p0', A, 16)] }]),
+      { type: 'route.setManualOrder', origin: 'user', order: [A, B, D] }
+    ]))
+    // tablet T prepares NONE HERE for K's unknown leg at A while L's work remains there
+    const plan = store.plan
+    const i = nextStopIndex(plan)
+    const visit = stopVisit(store.state, plan, i)!
+    const noneHere = confirmLegCommands(plan.hold.steps[i], { objectiveId: 'K:0', legId: 'K:0~p0' }, 0, { state: store.state, hold: plan.hold, stop: plan.stops[i]!, visit })
+    expect(noneHere.some((c) => c.type === 'leg.setScu')).toBe(true)
+    // the PC records 16 on that leg, then archives the run with K still active
+    ok(store.dispatch({ type: 'cargo.pickedUp', origin: 'user', objectiveId: 'K:0', legId: 'K:0~p0', scu: 16, stop: { id: visit.id, run: visit.run } }))
+    ok(store.dispatch({ type: 'run.archive', origin: 'user' }))
+    const late = store.dispatchAll(noneHere)
+    expect(late.ok ? '' : late.error).toMatch(/STOP FROM AN ARCHIVED RUN/)
+    expect(store.state.collected['K:0~p0']).toBe(16)
+    expect(store.state.aboard['K:0']).toBe(16)
   })
 })
