@@ -86,8 +86,49 @@ The owner's crewmates play from **other houses** [owner, 2026-12-16]: anything t
 | Rejected | **Same network / overlay VPN** (a guest opens the host's LAN address; Tailscale, ZeroTier). | Does not reach an external crewmate without asking every player to install and sign in to a VPN. Ruled out by the owner. |
 | Rejected | **Port forwarding** the host's BCA to the internet. | The server is built for a trusted LAN (cookie pairing, Host allowlist, CA scoped to private ranges). Exposing it invites scans and brute force, and asks players to change their router. |
 | **Chosen [call]** | **A relay.** A small hosted WebSocket service. The host's BCA dials **out** and publishes the guest projection under a crew code; crewmates dial out and subscribe. | No router, firewall or VPN on either side: both ends only make an outbound HTTPS connection. BCA gains a service to run (cost and limits in §5.2). The relay must not be able to read or keep the run (§5.3). |
-| Later, maybe | Peer to peer (WebRTC data channel). | Still needs a signalling server (the relay) and a TURN server for strict NATs; saves relay bandwidth only, which is tiny for this data (§5.2). |
+| **Viable alternative** | **Peer to peer** (WebRTC data channel), with signalling through the same small service. | Snapshots go straight from host to guest. Still needs a server for signalling and, for a share of connections, a relay path (§4.2.2). More moving parts in BCA. |
 | Not enough alone | Share a static snapshot (a link or a file). | Stale after the first box; not what loading together needs. |
+
+#### 4.2.1 Does a Cloudflare relay scale? [researched 2026-12-16]
+
+- **Scale here means cost** [owner]: no hosting bill, ever. See §5.2 for how that is guaranteed.
+- **One Durable Object per crew room.** Each crew is its own small object; Cloudflare runs as many as there are
+  crews, with no limit on the number of objects
+  ([limits](https://developers.cloudflare.com/durable-objects/platform/limits)). Crews never share a bottleneck.
+- **Per room, the load is far below the limits.** One object takes about 1,000 requests per second (soft limit) and
+  messages up to 32 MiB. A crew room sees a few snapshots a minute of tens of kilobytes, fanned out to 1–10 guests.
+- **The real ceiling is the plan's daily quota.** The free plan has daily request and duration allowances (check the
+  [pricing](https://developers.cloudflare.com/durable-objects/platform/pricing) page when building); WebSocket
+  hibernation keeps idle rooms from counting duration. The owner wants no hosting cost at all, so BCA stays on the
+  Free plan and outgrowing it is handled by spending less (§5.2), not by paying.
+- Conclusion: for BCA's scale (a handful of crews at a time, or hundreds), the relay is not the limit.
+
+#### 4.2.2 Peer to peer: what it really takes
+
+WebRTC data channels do work between two homes, and between a home and a phone, but "peer to peer" never means "no
+server":
+
+- **Signalling.** The two sides must swap connection offers before they can talk. Something both can reach has to
+  carry those few messages: the same Worker, with much less traffic than a relay. (Copy-pasting offers by hand
+  works, but no player would do it.)
+- **STUN** tells each side its public address. Free (e.g. Cloudflare's `stun.cloudflare.com`, free and unlimited).
+- **A relay path for the connections that cannot go direct.** Behind strict or carrier-grade NAT (most mobile data,
+  some ISPs) the direct path fails. Published figures: about 78–85 % of WebRTC connections go direct; for mobile to
+  home, estimates range from 55 to 95 %, so plan for 25–35 % relayed
+  ([summary of sources](https://sover-docs.pages.dev/annex-webrtc-p2p-direct-connection-rates-mobile-home-nat)).
+  Those need TURN (Cloudflare TURN: the first 1,000 GB free, then $0.05 / GB
+  ([FAQ](https://developers.cloudflare.com/realtime/turn/faq/))) or a fallback through the room itself.
+- **Cost in BCA.** Node (the main process) has no WebRTC: it needs a native module (`node-datachannel`) or a
+  hidden renderer window as the host end. The host sends to each guest separately (fine for a crew). Connection
+  failures are harder to diagnose than one WebSocket.
+
+So P2P **moves** the snapshots off the server but keeps a server, and the data here is small. It is worth it if the
+owner prefers no third party carrying the run at all; with end-to-end encryption (§5.3) the relay already cannot
+read it.
+
+**Hybrid [call]:** one room service does signalling and is also the fallback relay. Guests try WebRTC first and fall
+back to the room's WebSocket when it fails, so no TURN service is needed. The first step can ship relay-only, with
+the snapshot channel behind one interface so P2P is added later without touching host or guest logic.
 
 ### 4.3 Where the crewmate looks
 
@@ -131,17 +172,32 @@ competing ones.
 5. Settings › SECOND SCREEN gains a CREW block (this PC only, like the pairing code): START / END CREW, the guest
    link and its QR, the relay's state (`CONNECTED`, `RECONNECTING…`) and how many guests watch.
 
-### 5.2 Hosting the relay [call: the owner decides]
+### 5.2 Hosting the relay: zero cost [owner: no hosting costs]
 
-- Proposed: **Cloudflare Workers + a Durable Object per crew room**. A Durable Object is a single-instance room
-  with WebSocket hibernation, so idle rooms cost nothing; Durable Objects are on the Workers free plan since
-  2025-04-07 ([changelog](https://developers.cloudflare.com/changelog/2025-04-07-durable-objects-free-tier),
-  [pricing](https://developers.cloudflare.com/durable-objects/platform/pricing)). Limits and prices must be
-  re-checked when building.
-- Load is tiny: a snapshot is tens of kilobytes and changes a few times a minute while loading.
-- Alternatives: a Node process on a small VM or container host (the same code, `ws` already a dependency), or
-  Supabase Realtime as SuperCargo uses (a database for what is only a broadcast).
-- The relay is written against plain WebSocket messages, so moving host later means changing one URL in settings.
+The owner does not want to pay for hosting, at any scale. That rules out a VM, a container host or anything billed by
+use. Proposed: **Cloudflare Workers + a Durable Object per crew room, on the Workers Free plan, with no payment
+method on the account.** [call]
+
+- **Zero cost is structural, not a hope.** On the Free plan, going over a daily allowance makes further operations
+  fail with an error; it does not bill
+  ([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing)). With no card on the account
+  there is nothing to charge. The failure mode is "crew unavailable until 00:00 UTC", which BCA shows plainly
+  (`CREW RELAY BUSY — TRY AGAIN LATER`) and which never touches the solo app.
+- **The allowance (2026-12-16):** 100,000 Durable Object requests a day and 13,000 GB-s of duration, reset at
+  00:00 UTC. Opening a WebSocket is a request; messages *from* the room to guests are free; pings are free;
+  incoming messages count at 20:1 for billing (whether that ratio also applies to the free cap is not stated, so
+  budget them 1:1). WebSocket hibernation keeps an idle room from using duration.
+- **Budget per crew session, worst case (1:1):** the host connects once and publishes on change, debounced to at
+  most one snapshot every 2 s; a two-hour loading evening is a few hundred publishes, plus one connect per guest.
+  About **300 requests a crew evening → roughly 300 crew evenings a day** before the cap; at the 20:1 ratio, several
+  thousand. Fine for the owner's crews and a modest community; not for a large one.
+- **If BCA outgrows it, it stays free by spending less, not by paying:** the hybrid of §4.2.2 sends snapshots peer
+  to peer and uses the room only for signalling (about ten messages per guest) and as the fallback for the ~25–35 %
+  of connections that cannot go direct. That cuts room traffic by roughly two thirds or more. Each player could
+  also point BCA at their own free relay (a one-command deploy), so no single quota is shared.
+- Not proposed: Cloudflare TURN (free only up to 1,000 GB, then billed), Supabase (free tier pauses idle projects
+  and is a database for what is only a broadcast), or public free signalling servers run by third parties (no
+  guarantee they stay up or stay free).
 
 ### 5.3 Privacy and abuse [call]
 
@@ -175,21 +231,24 @@ The owner has one PC. Three levels, cheapest first:
 Follower mode (§4.3, step 2) can be tested the same way later with a second BCA started on the same PC with its own
 `--user-data-dir` and port.
 
-### 5.5 Second step
+### 5.5 Next steps
 
+**P2P hybrid** (§4.2.2) when room usage approaches the free cap, or from the start if the owner prefers (§6, Q6).
 **Follower mode**: a crewmate's BCA subscribes to the relay and its in-game overlay shows the host's hold. Then,
 if wanted, a "loader" permission (§7).
 
 ## 6. Questions for the owner
 
-1. **Hosting:** is Cloudflare (free plan, a Cloudflare account in your name) acceptable for the relay, or do you
-   prefer another host?
+1. **Hosting:** is a Cloudflare account in your name, on the Free plan with no card (so it can never bill, §5.2),
+   acceptable for the relay?
 2. **Should a guest's camera follow yours?** Proposed: guests follow the held stop but turn their own camera, so a
    guest never spins your overlay.
 3. **Rewards and earnings:** hidden from guests (proposed) or shown?
 4. **May a guest tick boxes as loaded?** Proposed: not in the first step (read-only); a "loader" permission later.
 5. **Is the browser page enough as a first step**, or must a crewmate see the hold in their own in-game overlay from
    day one (follower mode moves up)?
+6. **Peer to peer:** start relay-only and add the P2P hybrid when usage nears the free cap (proposed), or build the
+   hybrid from the first step to stretch the free allowance from day one?
 
 ## 7. Out of scope
 
