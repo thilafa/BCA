@@ -1,6 +1,7 @@
 # Multi-crew: crewmates share the cargo and hold view — design proposal
 
-Date: 2026-12-16. Status: **proposal**, nothing built, awaiting the owner's choice of approach (§5). Each rule is
+Date: 2026-12-16 (revised the same day: crewmates are external, so the first step goes through a relay). Status:
+**proposal**, nothing built, awaiting the owner's answers in §6. Each rule is
 tagged **[owner]** (the owner decided it) or **[call]** (the designer's call, open to correction).
 
 Builds on, and does not redo: [cargo marks](2026-12-03-cargo-marks-design.md) (0.3.9) and the
@@ -31,7 +32,7 @@ hold plan — box colours by destination, 2-letter cargo marks, the stop being w
   CA issues certificates only for 10/8, 172.16/12, 192.168/16 and loopback (`src/main/tls.ts`). The Host check
   (`hostAndOriginOk`) accepts any of this PC's own IPv4 addresses, and `mustUpgrade` already leaves an address the
   certificate cannot cover (its comment names Tailscale) on plain HTTP. So a device on an overlay network can reach
-  BCA today over HTTP; a crewmate on the open internet cannot, and should not by port forwarding (§4, option B).
+  BCA today over HTTP; a crewmate on the open internet cannot, and should not by port forwarding (§4.2).
 - **The game log already names crew events, and BCA drops them.** `src/core/log/parser.ts` parses `MissionShared`
   (a contract shared *to* this player, with the owner's id), `PlayerJoined` / `PlayerLeft` (someone joined or left a
   contract of this player's, with their player id) and the login identity (geid, handle). `toCommands` ignores
@@ -66,9 +67,8 @@ A new kind of connection, **crew guest**, next to this PC's windows and paired L
 
 - **Own credential.** A separate crew code / token, never the pairing token, rotatable and revocable on its own
   ("END CREW" kills it for every guest). A guest is never promoted to a paired device.
-- **Read-only.** The server refuses every `ClientMsg` from a guest except `screen.view` and the guest's own
-  (local) camera; nothing a guest does changes the host's run. [call: a later "loader" permission could allow
-  ticking boxes, §7]
+- **Read-only.** A guest receives and never sends: nothing a guest does changes the host's run. [call: a later
+  "loader" permission could allow ticking boxes, §7]
 - **An allow-listed projection, not the snapshot.** A guest gets `crewSnapshot(state, plan, view)`: contracts
   (commodity, SCU, pickup / drop-off), the plan's stops and hold boxes with placements, `locationColors`, ship, held
   stop and current / next location. **Never**: settings (the log path holds the Windows user name), parse warnings
@@ -79,22 +79,24 @@ A new kind of connection, **crew guest**, next to this PC's windows and paired L
 
 ### 4.2 The transport
 
-| | Transport | For | Trade-off |
-|---|---|---|---|
-| **A** | **Same network.** The guest opens the host's LAN address in a browser, as a tablet does, with the crew code instead of the pairing code. | LAN parties, two PCs in one house. | Zero infrastructure, works with today's HTTPS / firewall / entry-page work. Does not reach a crewmate in another house. |
-| **A+** | **A over a private overlay network** the players already use (Tailscale, ZeroTier). | Friends who install one VPN app once. | Still zero BCA infrastructure, and it already connects over plain HTTP today (§2). HTTPS there would need the CA to cover `100.64/10` addresses; the QR / address shown would need to offer the overlay address. Asks each player to install and sign in to a VPN. |
-| B | Port forwarding the host's BCA to the internet. | — | **Rejected.** The server is built for a trusted LAN (cookie pairing, Host allowlist, CA scoped to private ranges). Exposing it invites scans and brute force, and asks players to change their router. |
-| **C** | **A relay.** A small hosted WebSocket relay: the host's BCA dials out and publishes the guest projection under a crew code; guests' browsers or BCA apps dial out and subscribe. SuperCargo's model, without a database. | Any crewmates, anywhere, no setup. | BCA gains a service to run, pay for and keep up (e.g. a Cloudflare Durable Object, a few dollars a month at most at this scale). Snapshots pass through it, so it must hold nothing at rest, carry no identity beyond the code, and be off until the owner starts a crew. |
-| D | Peer to peer (WebRTC data channel). | — | Still needs a signalling server (so C's cost without C's simplicity) and TURN for strict NATs. Not worth it for a read-only stream. |
-| E | No live link: share a snapshot (a link or a file of the stop's hold plan). | A one-off "here is where it goes". | Trivial, but stale after the first box; not what loading together needs. |
+The owner's crewmates play from **other houses** [owner, 2026-12-16]: anything that only works on one network is out.
+
+| | Transport | Trade-off |
+|---|---|---|
+| Rejected | **Same network / overlay VPN** (a guest opens the host's LAN address; Tailscale, ZeroTier). | Does not reach an external crewmate without asking every player to install and sign in to a VPN. Ruled out by the owner. |
+| Rejected | **Port forwarding** the host's BCA to the internet. | The server is built for a trusted LAN (cookie pairing, Host allowlist, CA scoped to private ranges). Exposing it invites scans and brute force, and asks players to change their router. |
+| **Chosen [call]** | **A relay.** A small hosted WebSocket service. The host's BCA dials **out** and publishes the guest projection under a crew code; crewmates dial out and subscribe. | No router, firewall or VPN on either side: both ends only make an outbound HTTPS connection. BCA gains a service to run (cost and limits in §5.2). The relay must not be able to read or keep the run (§5.3). |
+| Later, maybe | Peer to peer (WebRTC data channel). | Still needs a signalling server (the relay) and a TURN server for strict NATs; saves relay bandwidth only, which is tiny for this data (§5.2). |
+| Not enough alone | Share a static snapshot (a link or a file). | Stale after the first box; not what loading together needs. |
 
 ### 4.3 Where the crewmate looks
 
-1. **A browser** (phone, tablet, second monitor) on the guest projection. Works with every transport above.
+1. **A browser page served by the relay** (phone, tablet, second monitor, or a browser on their gaming PC). Nothing
+   to install: the crewmate opens a link. This is the first step.
 2. **Their own BCA in follower mode**, so their **in-game overlay** shows the host's hold: their BCA's main process
-   subscribes to the host as a guest, parks its own run (as SuperCargo does) and feeds the follower projection to
-   its own clients and overlay. The overlay is a local window on the crewmate's PC, so this is the only way a
-   crewmate gets the hold *over their game*. It needs a transport the crewmate's BCA can dial (A+, C).
+   subscribes to the relay as a guest, parks its own run (as SuperCargo does) and feeds the host's projection to its
+   own clients and overlay. The overlay is a local window on the crewmate's PC, so this is the only way a crewmate
+   gets the hold *over their game*. Second step.
 
 ### 4.4 Using the game log's crew events [call]
 
@@ -105,57 +107,95 @@ Independent of the transport, the parsed-but-dropped share events can make crew 
 - `PlayerJoined` / `PlayerLeft` on the host's contracts give a **crew on this contract** count.
 
 They do not identify a crewmate's BCA, and BCA never treats them as authorisation. Two crewmates who each run BCA
-will both log the same shared contract; follower mode (above) is what keeps one plan, the host's, rather than two
+will both log the same shared contract; follower mode (§4.3) is what keeps one plan, the host's, rather than two
 competing ones.
 
 ## 5. Recommendation
 
-**First step: the crew-guest role over the transport that already exists (A, and A+ by accepting overlay-network
-addresses).** [call]
+**First step: the read-only crew-guest role, published through a relay, viewed in a browser page.** [call]
 
-- It is needed by every later transport: C and follower mode publish the same `crewSnapshot` and enforce the same
-  read-only rule, so none of this work is thrown away.
-- It adds no service, no account and nothing that leaves the PC unless the owner hands out a crew code.
-- It closes a real gap even for the owner alone: today a friend at the same LAN given the pairing code can archive
-  the owner's run.
-- It is testable the project's way: the projection is pure core code with unit tests (assert what is *not* in it),
-  and the server refusal is a table-driven test over every `ClientMsg` type.
+### 5.1 The pieces
 
-Sketch of that first slice (the plan decides the details):
+1. `src/core` — `crewSnapshot(...)`: the allow-listed projection of §4.1, with a test that fails when a new
+   `AppState` or `PublicSettings` field appears without a decision for guests.
+2. `src/main/crew/` — the crew session. START CREW opens one outbound WebSocket to the relay, publishes the
+   projection (debounced, with a rising `rev`, as SuperCargo does) and the shared `view` (held stop, current / next
+   location). END CREW closes it and tells the relay to drop the code. Off by default; nothing is sent until the
+   owner starts a crew. Reconnects with back-off and republishes the latest snapshot on reconnect.
+3. `relay/` — a new, small package in this repo (its own `package.json`, deployed separately): routes
+   `/c/<code>` to one room per crew, keeps only the **latest** snapshot in memory to hand to a guest who joins
+   late, fans it out to subscribers, and serves the guest page. Rooms die with END CREW or after a quiet timeout.
+4. **The guest page** — the existing client in guest mode (same Hold, Manifest and Route components, edit controls
+   hidden, a `CREW · VIEW ONLY` mark, a camera of its own), built as a separate bundle and served by the relay, so
+   cargo marks, destination colours and the 3D hold look exactly as on the host. It never talks to the host PC.
+5. Settings › SECOND SCREEN gains a CREW block (this PC only, like the pairing code): START / END CREW, the guest
+   link and its QR, the relay's state (`CONNECTED`, `RECONNECTING…`) and how many guests watch.
 
-1. `src/core` — `crewSnapshot(...)`: the allow-listed projection, with a test that fails when a new `AppState` or
-   `PublicSettings` field appears without a decision for guests.
-2. `src/main` — crew session: start / end, a crew code shown on the PC only (like the pairing code, rate-limited the
-   same way), a guest cookie distinct from the pairing cookie, guest sockets that receive only the projection and
-   `view`, and refusal of every write from them.
-3. `src/client` — guest mode: same screens, edit controls hidden, a `CREW · VIEW ONLY` mark, and a local camera
-   (§6).
-4. Settings › SECOND SCREEN gains a CREW block: START CREW / END CREW, the code and a QR, the guests connected now.
-5. A+: document it in `SECOND-SCREEN-SETUP.md` (it connects over HTTP today) and let the crew block show the
-   overlay-network address as well as the LAN one. HTTPS over the overlay network (`100.64.0.0/10` in the CA's SANs)
-   only if the owner wants it. [call]
+### 5.2 Hosting the relay [call: the owner decides]
 
-**Second step: the relay (C) and follower mode**, once the owner has used the guest view with a real crew and
-confirms that crewmates in other houses are the common case. Then BCA takes on a hosted service, which is the
-owner's decision.
+- Proposed: **Cloudflare Workers + a Durable Object per crew room**. A Durable Object is a single-instance room
+  with WebSocket hibernation, so idle rooms cost nothing; Durable Objects are on the Workers free plan since
+  2025-04-07 ([changelog](https://developers.cloudflare.com/changelog/2025-04-07-durable-objects-free-tier),
+  [pricing](https://developers.cloudflare.com/durable-objects/platform/pricing)). Limits and prices must be
+  re-checked when building.
+- Load is tiny: a snapshot is tens of kilobytes and changes a few times a minute while loading.
+- Alternatives: a Node process on a small VM or container host (the same code, `ws` already a dependency), or
+  Supabase Realtime as SuperCargo uses (a database for what is only a broadcast).
+- The relay is written against plain WebSocket messages, so moving host later means changing one URL in settings.
 
-**Not recommended:** port forwarding (B), WebRTC (D).
+### 5.3 Privacy and abuse [call]
+
+- **The relay cannot read the run.** The host encrypts every snapshot (AES-GCM, WebCrypto in both Electron and the
+  browser) with a key made at START CREW. The key travels only in the guest link's `#fragment`
+  (`https://<relay>/c/<code>#<key>`), which browsers never send to a server. The relay sees ciphertext, a code and
+  sizes only.
+- **Two secrets.** The crew code lets a guest subscribe; a separate host secret, never in the link, is needed to
+  publish or end the room. A guest can never write.
+- The code is long enough not to be guessed (e.g. 10 characters from SuperCargo's 29-letter alphabet, ~48 bits);
+  the relay rate-limits subscribes per address.
+- Nothing is kept at rest: the latest ciphertext lives in the room's memory and is gone when the room ends.
+- END CREW makes a new code and key next time, so an old link is dead.
+
+### 5.4 Testing with one computer [owner asked]
+
+The owner has one PC. Three levels, cheapest first:
+
+1. **Automated, no internet:** the relay also runs locally (`npm run relay:dev`, the same code under Wrangler's
+   local runtime or plain Node). An integration test in the main suite starts the relay on localhost, a host crew
+   session from a fixture state, and a headless guest; it asserts the guest receives and decrypts the projection,
+   sees a change within a second, cannot publish, and gets nothing after END CREW. A unit test asserts the relay
+   only ever handles ciphertext.
+2. **Through the real internet, same PC:** with the relay deployed, START CREW on BCA and open the guest link in
+   another browser on the same PC. The bytes go out to the relay and back, so this tests the real path except the
+   other player's network.
+3. **Truly external, still one person:** open the guest link on a **phone with Wi-Fi off** (mobile data). That is a
+   different network and carrier NAT, exactly a crewmate's situation. Then load a few boxes in game and watch the
+   phone follow.
+
+Follower mode (§4.3, step 2) can be tested the same way later with a second BCA started on the same PC with its own
+`--user-data-dir` and port.
+
+### 5.5 Second step
+
+**Follower mode**: a crewmate's BCA subscribes to the relay and its in-game overlay shows the host's hold. Then,
+if wanted, a "loader" permission (§7).
 
 ## 6. Questions for the owner
 
-1. **Who are your crewmates, usually?** Same house / LAN party (A is enough), friends who would install Tailscale
-   (A+), or random players from a Discord (needs C)?
-2. **Should a guest's camera follow yours?** The overlay made the camera one shared value. Proposed [call]: guests
-   follow the held stop but turn their own camera, so a guest never spins the host's overlay.
+1. **Hosting:** is Cloudflare (free plan, a Cloudflare account in your name) acceptable for the relay, or do you
+   prefer another host?
+2. **Should a guest's camera follow yours?** Proposed: guests follow the held stop but turn their own camera, so a
+   guest never spins your overlay.
 3. **Rewards and earnings:** hidden from guests (proposed) or shown?
 4. **May a guest tick boxes as loaded?** Proposed: not in the first step (read-only); a "loader" permission later.
-5. **Is a hosted relay acceptable at all** for BCA (a service to pay for and keep running), or should BCA stay
-   strictly PC-plus-LAN?
+5. **Is the browser page enough as a first step**, or must a crewmate see the hold in their own in-game overlay from
+   day one (follower mode moves up)?
 
 ## 7. Out of scope
 
-- Writing from guests (ticking, moving boxes, confirming stops); a later "loader" permission would reuse the
-  existing command / ack path with a per-command allowlist.
+- Writing from guests (ticking, moving boxes, confirming stops); a later "loader" permission would send commands
+  back through the relay to the host, which applies them through the existing command / ack path with a per-command
+  allowlist.
 - Merging two crewmates' runs, or splitting a run's contracts between two holds or two ships.
 - Voice, chat, or anything social; accounts or identities.
 - Anything that touches the game: BCA stays read-only toward it, crew events come only from `Game.log`.
