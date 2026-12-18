@@ -8,7 +8,7 @@ import { createActionWiring, type ActionWiring } from '../../src/main/telemetry/
 import { listTriggerableActions, triggerGameAction } from '../../src/main/telemetry/gameActions'
 import { createLiveFrame, type LiveFrame } from '../../src/main/telemetry/liveFrame'
 import { createTelemetryReader, type TelemetryReader } from '../../src/main/telemetry/reader'
-import { startFakeGame } from '../../scripts/fake-game-server.mjs'
+import { FAKE_PASSPHRASE, startFakeGame } from '../../scripts/fake-game-server.mjs'
 import { FLYING } from '../builders/telemetry'
 
 type FakeGame = Awaited<ReturnType<typeof startFakeGame>>
@@ -49,8 +49,8 @@ interface Wired {
   wiring: ActionWiring
 }
 
-async function wire(opts: { live410?: boolean; allowed: boolean }): Promise<Wired> {
-  const game = await startFakeGame({ live410: opts.live410 })
+async function wire(opts: { noActionRpcs?: boolean; allowed: boolean }): Promise<Wired> {
+  const game = await startFakeGame({ noActionRpcs: opts.noActionRpcs })
   cleanups.push(() => game.stop())
   const allowed = { on: opts.allowed }
   const live = createLiveFrame()
@@ -58,12 +58,12 @@ async function wire(opts: { live410?: boolean; allowed: boolean }): Promise<Wire
   w.gate = createActionGate({
     trigger: (action, holdMs) => {
       w.triggers.push(action)
-      return triggerGameAction(game.port, action, holdMs)
+      return triggerGameAction(game.port, FAKE_PASSPHRASE, action, holdMs)
     },
     listActions: async () => {
       w.lists += 1
       try {
-        return await listTriggerableActions(game.port)
+        return await listTriggerableActions(game.port, FAKE_PASSPHRASE)
       } finally {
         w.answered += 1
       }
@@ -76,6 +76,7 @@ async function wire(opts: { live410?: boolean; allowed: boolean }): Promise<Wire
   })
   w.wiring = createActionWiring(w.gate, { onWarning: () => undefined, onError: () => undefined })
   w.reader = createTelemetryReader({
+    passphrase: () => FAKE_PASSPHRASE,
     port: game.port,
     retryMs: 30,
     backoffMs: 120,
@@ -140,7 +141,7 @@ describe('flight actions end to end', () => {
   })
 
   it('LIVE 4.10 (UNIMPLEMENTED): no TriggerGameAction is ever made, every key unavailable', async () => {
-    const w = await wire({ live410: true, allowed: true })
+    const w = await wire({ noActionRpcs: true, allowed: true })
     expect(w.gate.view(true).available).toEqual([])
     expect(w.gate.press({ id: 'gear', half: 'on', local: true }, w.allowed.on, w.live.current())).toBe(ACTION_UNAVAILABLE)
     expect(w.gate.press({ id: 'lights', half: 'off', local: true }, w.allowed.on, w.live.current())).toBe(ACTION_UNAVAILABLE)

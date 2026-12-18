@@ -46,7 +46,7 @@ const liveShip = (): ShipFrame => fullShip({ shields: null, hull: null, masterMo
 
 function setup(initial: HudFrame | null = null, log: LogFlightState | null = null) {
   const telemetry = fakeTelemetry(initial)
-  const flight = log ? { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log, speeds: null, actions: NO_FLIGHT_ACTIONS } : null
+  const flight = log ? { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log, speeds: null, actions: NO_FLIGHT_ACTIONS } : null
   vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, flight }))
   return telemetry
 }

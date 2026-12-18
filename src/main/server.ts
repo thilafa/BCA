@@ -18,7 +18,7 @@ import { readLinkTargets } from '../core/model/readLinks'
 import { historyForClients } from '../core/model/run'
 import type { AppState } from '../core/model/types'
 import { READ_TARGET_MODES, type ReadResult, type ReadTarget } from '../core/reader/types'
-import { ACTION_UNKNOWN, ACTIONS_OFF, CAPTURE_NOT_KEPT, CAPTURES_FOLDER_LOCAL_ONLY, FIREWALL_LOCAL_ONLY, CAPTURE_SETTINGS_LOCAL_ONLY, DEVICE_FORGET_LOCAL_ONLY, FLIGHT_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WINDOW_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type FirewallStatus, type FlightSound, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ScreenInfo, type ScreenKind, type ServerMsg, type SettingsPatch } from '../shared/protocol'
+import { ACTION_UNKNOWN, ACTIONS_OFF, CAPTURE_NOT_KEPT, CAPTURES_FOLDER_LOCAL_ONLY, FIREWALL_LOCAL_ONLY, CAPTURE_SETTINGS_LOCAL_ONLY, DEVICE_FORGET_LOCAL_ONLY, FLIGHT_LOCAL_ONLY, PASSPHRASE_LOCAL_ONLY, OVERLAY_SETTINGS_LOCAL_ONLY, LOG_CONFIRM_MODES, READ_ALREADY_APPLIED, READ_FAILED, READ_QUEUE_FULL, READ_TARGET_UNKNOWN, KEYS_LOCAL_ONLY, LAN_HTTPS_LOCAL_ONLY, LAN_PORT_LOCAL_ONLY, LOG_LOCAL_ONLY, NOTHING_TO_UNDO, OVERLAY_LOCAL_ONLY, TOO_LATE_TO_UNDO, PAIRING_CODE_LOCAL_ONLY, READER_LOCAL_ONLY, UNPAIR_LOCAL_ONLY, VIEW_CAMERA_INVALID, WINDOW_LOCAL_ONLY, WORKSPACE_LOCAL_ONLY, type ClientMsg, type FirewallStatus, type FlightSound, type InstallInfo, type KeyProvider, type KeySource, type LanHttpsStatus, type LogStatus, type OverlayRuntime, type ReaderProvider, type ReadQueueStatus, type UpdateStatus, type PublicSettings, type ScreenInfo, type ScreenKind, type ServerMsg, type SettingsPatch } from '../shared/protocol'
 import { isDeviceId, type DeviceStore } from './deviceStore'
 import { isViewId } from '../shared/nav'
 import { parseClientCommand } from './clientCommand'
@@ -242,7 +242,7 @@ function readTargetOf(raw: unknown): ReadTarget | undefined {
   if (typeof contractId !== 'string' || contractId === '' || !READ_TARGET_MODES.includes(mode as ReadTarget['mode'])) return undefined
   return { contractId, mode: mode as ReadTarget['mode'] }
 }
-const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'logConfirm', 'guideShown', 'overlay', 'flight']
+const SETTINGS_KEYS = ['logPath', 'channel', 'costs', 'lanEnabled', 'lanHttps', 'lanPort', 'rotateToken', 'rotateCode', 'dismissCaNotice', 'capture', 'reader', 'setKey', 'clearKey', 'setPassphrase', 'clearPassphrase', 'logConfirm', 'guideShown', 'overlay', 'flight']
 const CAPTURE_LOCAL_ONLY = 'CAPTURE PREVIEW IS ONLY AVAILABLE ON THIS PC'
 /** lanError while LAN is on and its port could not be bound (in use, or reserved by Windows) */
 export const portInUse = (port: number): string => `PORT ${port} IS IN USE — CHOOSE ANOTHER`
@@ -367,6 +367,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v ===
  */
 function localOnlyError(patch: Record<string, unknown>): string | null {
   if ('setKey' in patch || 'clearKey' in patch) return KEYS_LOCAL_ONLY
+  if ('setPassphrase' in patch || 'clearPassphrase' in patch) return PASSPHRASE_LOCAL_ONLY
   if (isPlainObject(patch.reader) && 'claudeWorkspaceId' in patch.reader) return WORKSPACE_LOCAL_ONLY
   if ('lanHttps' in patch) return LAN_HTTPS_LOCAL_ONLY
   if ('lanPort' in patch) return LAN_PORT_LOCAL_ONLY
@@ -376,7 +377,7 @@ function localOnlyError(patch: Record<string, unknown>): string | null {
   if ('capture' in patch) return CAPTURE_SETTINGS_LOCAL_ONLY
   if ('overlay' in patch) return OVERLAY_SETTINGS_LOCAL_ONLY
   // the skin and sounds are cosmetic: any device; a patch with both kinds is refused whole
-  if (isPlainObject(patch.flight) && ('telemetry' in patch.flight || 'allowActions' in patch.flight)) return FLIGHT_LOCAL_ONLY
+  if (isPlainObject(patch.flight) && ('telemetry' in patch.flight || 'allowActions' in patch.flight || 'lanTelemetry' in patch.flight)) return FLIGHT_LOCAL_ONLY
   if ('logPath' in patch || 'channel' in patch) return LOG_LOCAL_ONLY
   return null
 }
@@ -387,6 +388,7 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
   for (const k of Object.keys(patch)) if (!SETTINGS_KEYS.includes(k)) return { error: `unknown setting: ${k}` }
   const out: SettingsPatch = {}
   if (('setKey' in patch || 'clearKey' in patch) && Object.keys(patch).length > 1) return { error: 'setKey and clearKey must be sent alone' }
+  if (('setPassphrase' in patch || 'clearPassphrase' in patch) && Object.keys(patch).length > 1) return { error: 'setPassphrase and clearPassphrase must be sent alone' }
   if ('dismissCaNotice' in patch) {
     if (patch.dismissCaNotice !== true || Object.keys(patch).length > 1) return { error: 'dismissCaNotice must be true and sent alone' }
     return { patch: { dismissCaNotice: true } }
@@ -426,6 +428,14 @@ function checkPatch(patch: unknown): { patch: SettingsPatch } | { error: string 
     const problem = validateKey(k.key)
     if (problem) return { error: problem }
     out.setKey = { provider: k.provider, key: k.key as string }
+  }
+  if ('setPassphrase' in patch) {
+    if (typeof patch.setPassphrase !== 'string') return { error: 'setPassphrase must be a string' }
+    out.setPassphrase = patch.setPassphrase // checked by the secret store (src/main/telemetry/passphrase.ts)
+  }
+  if ('clearPassphrase' in patch) {
+    if (patch.clearPassphrase !== true) return { error: 'clearPassphrase must be true' }
+    out.clearPassphrase = true
   }
   if ('clearKey' in patch) {
     if (patch.clearKey !== 'claude' && patch.clearKey !== 'openai') return { error: 'clearKey must be claude or openai' }
@@ -896,6 +906,14 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
   let capturing: Promise<{ dataUrl: string } | { error: string }> | null = null
   /** connections from this PC; screenshots are never sent to LAN devices */
   const localSockets = new WeakSet<WebSocket>()
+  // sockets that came over TLS: a second screen gets the HUD readings only over one of these (licence §5, spec below)
+  const secureSockets = new WeakSet<WebSocket>()
+  /**
+   * Whether `ws` may receive the HUD readings (telemetry frames). This PC's window always; a second screen only while
+   * the owner allows it (Settings › FLIGHT › SHOW TELEMETRY ON SECOND SCREENS, off by default) and only over HTTPS: the
+   * game's telemetry stays on the player's own devices, encrypted on the way. A refused screen gets null frames.
+   */
+  const hudAllowed = (ws: WebSocket): boolean => localSockets.has(ws) || (opts.settings().flight.lanTelemetry && secureSockets.has(ws))
 
   /** the screens that said what they show (screen.view), in the order they first did; per connection, never saved */
   const screens = new Map<WebSocket, Omit<ScreenInfo, 'host' | 'slot' | 'you'>>()
@@ -1170,7 +1188,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       const fanout = createFanout({ send: (frame) => send(ws, { type: 'telemetry', frame }) })
       subscribers.set(ws, fanout)
       send(ws, { type: 'ack', requestId, ok: true })
-      fanout.push(opts.flight.frame())
+      fanout.push(hudAllowed(ws) ? opts.flight.frame() : null)
       return
     }
     if (msg.type === 'screen.view') {
@@ -1522,6 +1540,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
       if (mustUpgrade(req)) return reject(4403, 'HTTPS required')
       if (!authorizedBy(req, url)) return reject(4401, 'Unauthorized')
       clients.add(ws)
+      if (isSecure(req)) secureSockets.add(ws)
       if (isLoopback(req)) {
         localSockets.add(ws)
         const slot = windowSlotOf(url.searchParams.get('window'))
@@ -1737,7 +1756,7 @@ export async function startServer(opts: ServerOptions): Promise<ServerHandle> {
     telemetryFrame: () => {
       if (!opts.flight) return
       const frame = opts.flight.frame()
-      for (const fanout of subscribers.values()) fanout.push(frame)
+      for (const [ws, fanout] of subscribers) fanout.push(hudAllowed(ws) ? frame : null)
     },
     telemetrySubscribers: () => subscribers.size,
     flightSound: (sound) => {

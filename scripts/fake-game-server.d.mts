@@ -15,16 +15,25 @@ export interface FakeGame {
   endStreams(): void
   /** action names received, in order */
   readonly triggered: { action: string; holdMs: number | null }[]
-  /** the status `action` answers from now on (default OK for a listed action, UNKNOWN_ACTION otherwise); `live410: true` makes both action RPCs answer UNIMPLEMENTED */
+  /** the authorization metadata of every call, in order (null when a call sent none) */
+  readonly authorizations: (string | null)[]
+  /** a new passphrase, as Regenerate in the game: open streams end with UNAUTHENTICATED */
+  regenerate(passphrase: string | null): void
+  /** the status `action` answers from now on (default OK for a listed action, UNKNOWN_ACTION otherwise); `noActionRpcs: true` makes both action RPCs answer UNIMPLEMENTED */
   setReply(action: string, status: number): void
   /** ends the streams and resolves once the port is released */
   stop(): Promise<void>
 }
 export interface FakeGameOptions {
   port?: number
-  live410?: boolean
+  /** the passphrase the game takes; default FAKE_PASSPHRASE; null = the game has none yet (UNAVAILABLE) */
+  passphrase?: string | null
+  /** leaves the action RPCs out, so they answer UNIMPLEMENTED */
+  noActionRpcs?: boolean
   actions?: TriggerableAction[]
 }
+/** the passphrase a fake game takes unless told otherwise */
+export const FAKE_PASSPHRASE: string
 export function startFakeGame(opts?: FakeGameOptions): Promise<FakeGame>
 /** Recorder lines ({"t": ms, "b": base64}) as frames; lines that do not parse are skipped. */
 export function readReplay(text: string): { at: number; bytes: Buffer }[]

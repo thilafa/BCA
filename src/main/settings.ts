@@ -25,11 +25,12 @@ export interface Settings {
   /** the in-game overlay: on/off, its hotkeys and its layout; this PC only */
   overlay: OverlaySettings
   /**
-   * flight data: `telemetry` reads the game's local telemetry service and `allowActions` lets BCA send the owner's
-   * presses to the game (both off by default; this PC only); `skin` is the look of the FLIGHT tab and `sounds` FLIGHT
+   * flight data: `telemetry` reads the game's local telemetry service, `allowActions` lets BCA send the owner's
+   * presses to the game and `lanTelemetry` sends the HUD readings to second screens over HTTPS (all off by default;
+   * this PC only); `skin` is the look of the FLIGHT tab and `sounds` FLIGHT
    * SOUNDS (on by default), shared by every device
    */
-  flight: { telemetry: boolean; allowActions: boolean; skin: FlightSkin; sounds: boolean }
+  flight: { telemetry: boolean; allowActions: boolean; lanTelemetry: boolean; skin: FlightSkin; sounds: boolean }
 }
 
 export const isLogConfirmMode = (v: unknown): v is LogConfirmMode => typeof v === 'string' && (LOG_CONFIRM_MODES as readonly string[]).includes(v)
@@ -59,7 +60,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   logConfirm: 'ask',
   guide: Object.freeze({ shown: false }),
   overlay: DEFAULT_OVERLAY,
-  flight: Object.freeze({ telemetry: false, allowActions: false, skin: 'keycaps' as const, sounds: true })
+  flight: Object.freeze({ telemetry: false, allowActions: false, lanTelemetry: false, skin: 'keycaps' as const, sounds: true })
 })
 
 export const generateToken = (): string => crypto.randomBytes(18).toString('base64url')
@@ -220,6 +221,7 @@ function mergeFlight(base: Settings['flight'], over: unknown): Settings['flight'
   return {
     telemetry: flag(o.telemetry, base.telemetry),
     allowActions: flag(o.allowActions, base.allowActions),
+    lanTelemetry: flag(o.lanTelemetry, base.lanTelemetry),
     skin: isFlightSkin(o.skin) ? o.skin : base.skin,
     sounds: flag(o.sounds, base.sounds)
   }
@@ -227,7 +229,7 @@ function mergeFlight(base: Settings['flight'], over: unknown): Settings['flight'
 
 const FLIGHT_SKINS: readonly FlightSkin[] = ['keycaps', 'tiles']
 const isFlightSkin = (v: unknown): v is FlightSkin => typeof v === 'string' && (FLIGHT_SKINS as readonly string[]).includes(v)
-const FLIGHT_KEYS = ['telemetry', 'allowActions', 'skin', 'sounds']
+const FLIGHT_KEYS = ['telemetry', 'allowActions', 'lanTelemetry', 'skin', 'sounds']
 
 /** Returns `current` with the patch applied; throws when a given field is invalid. */
 export function applyFlightPatch(current: Settings['flight'], patch: unknown): Settings['flight'] {
@@ -235,6 +237,7 @@ export function applyFlightPatch(current: Settings['flight'], patch: unknown): S
   for (const k of Object.keys(patch)) if (!FLIGHT_KEYS.includes(k)) throw new Error(`unknown flight setting: ${k}`)
   if ('telemetry' in patch) checkField('flight.telemetry', patch.telemetry, 'boolean')
   if ('allowActions' in patch) checkField('flight.allowActions', patch.allowActions, 'boolean')
+  if ('lanTelemetry' in patch) checkField('flight.lanTelemetry', patch.lanTelemetry, 'boolean')
   if ('sounds' in patch) checkField('flight.sounds', patch.sounds, 'boolean')
   if ('skin' in patch && !isFlightSkin(patch.skin)) throw new Error('flight.skin must be keycaps or tiles')
   return mergeFlight(current, patch)

@@ -220,7 +220,7 @@ function settings(skin: FlightSkin, allowActions: boolean): PublicSettings {
     logConfirm: 'ask',
     guideShown: true,
     overlay: { enabled: false, hotkeys: { edit: 'F6', prev: 'F7', next: 'F8', hide: 'F9' }, bar: { visible: true, x: 0.5, y: 0.012 }, card: { visible: true, x: 0.86, y: 0.55, width: 0.22 }, opacity: 0.4, hologram: true },
-    flight: { telemetry: true, allowActions, skin, sounds: true }
+    flight: { telemetry: true, allowActions, lanTelemetry: false, skin, sounds: true }
   }
 }
 
@@ -268,6 +268,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
     connections: null,
     flight: {
       telemetry: { ...STATUS[frame], state },
+      passphrase: { source: 'profile', profileMiss: null, unreadable: false },
       log: {
         armistice: null,
         jurisdiction: null,

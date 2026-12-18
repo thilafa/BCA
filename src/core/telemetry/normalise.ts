@@ -32,15 +32,10 @@ const QUANTUM = {
   QUANTUM_TRAVEL_STATE_COOLDOWN: 'cooldown'
 } as const
 /**
- * The intoxication level the game sends is an int32 with no stated range; BCA assumes 0..100 and reads it as a 0..1
- * ratio (R34). An assumption: verify on 5.0.
+ * The highest intoxication level the game sends. The SDK schema: 0 = sober, 1 = mildly intoxicated, 2 = intoxicated,
+ * 3 = overdosed. BCA reads the level as a 0..1 ratio of this.
  */
-export const INTOXICATION_MAX = 100
-
-/** ActorState fields only the 5.0 schema has: their presence marks a 5.0 state (R30). */
-const FIVE_ZERO_STATE = ['location', 'player_name', 'tracked_contract', 'operator_mode'] as const
-/** VehicleState fields only the 5.0 schema has: their presence marks a 5.0 vehicle state (as R30 does for the actor). */
-const FIVE_ZERO_VEHICLE = ['shields', 'health', 'master_mode', 'quantum_travel'] as const
+export const INTOXICATION_MAX = 3
 /** At or below this the game is not reporting a real outside temperature: it sends −273.15 °C in vacuum and in the first frames after spawning. */
 const NO_TEMPERATURE_C = -273
 
@@ -109,6 +104,11 @@ class Reader {
     return o ? fl(o[key] ?? 0) : null
   }
 
+  /** An `optional` float of a message: null when the game left it out (the SDK schema declares its presence). */
+  opt(o: Obj | undefined, key: string): number | null {
+    return o && o[key] !== undefined ? fl(o[key]) : null
+  }
+
   /** A plain bool scalar of a message. */
   flag(o: Obj | undefined): (key: string) => Tri {
     return (key) => (o ? Boolean(o[key]) : null)
@@ -146,21 +146,18 @@ class Reader {
     const powered = this.flag(power)
     const reserves = this.num(boost, 'reserves')
     const coupled = this.avail(sub(settings, 'ifcs_coupled'))
-    // a state carrying any 5.0-only field is a 5.0 state (as R30 for the crime stat); LIVE sends neither quantum fuel
-    // nor hull, so there a missing value is unknown, not 0
-    const is50 = FIVE_ZERO_VEHICLE.some((k) => state[k] !== undefined)
     return {
       name: own ? text(own.name) : null,
       className: own ? text(own.class_name) : null,
       speed: this.num(instruments, 'speed'),
       heading: this.num(instruments, 'heading'),
-      altitude: this.num(instruments, 'altitude'),
+      altitude: this.opt(instruments, 'altitude'), // only set near a planet
       radarAltitude: this.num(instruments, 'radar_altitude'),
       verticalSpeed: this.num(instruments, 'vertical_speed_indicator'),
       g: this.num(gauge, 'current'),
       gMax: this.num(gauge, 'max'),
       hydrogen: this.num(instruments, 'hydrogen_fuel'),
-      quantumFuel: is50 ? this.num(instruments, 'quantum_fuel') : null,
+      quantumFuel: this.opt(instruments, 'quantum_fuel'), // not set without quantum fuel capacity
       boost: boost && reserves !== null ? { engaged: Boolean(boost.engaged), reserves } : null,
       landed: flightState ? Boolean(flightState.is_landed) : null,
       gear: lookup(DEPLOY, flightState?.gear),
@@ -182,19 +179,10 @@ class Reader {
       },
       warnings: this.warnings(sub(state, 'annunciators')),
       shields: this.shields(sub(state, 'shields')),
-      hull: own && is50 ? this.hull(own) : null,
+      hull: this.opt(own, 'health'), // not set when the game has no health source for the vehicle
       masterMode: lookup(MASTER_MODE, this.own(sub(state, 'master_mode'), 'VehicleMasterModeState')?.mode),
       quantum: this.quantum(sub(state, 'quantum_travel'))
     }
-  }
-
-  /**
-   * The hull of a 5.0 vehicle state. A community copy of CIG's own descriptor declares `health` without presence, so
-   * proto3 never sends a hull of 0: a missing value is 0. To verify against our own 5.0 extraction when a 5.0 exe is
-   * available (the vendored schema says `optional`).
-   */
-  private hull(own: Obj): number | null {
-    return fl(own.health ?? 0)
   }
 
   /** `yes` is true, `no` is false, anything else (unspecified) is null. */
@@ -257,9 +245,6 @@ class Reader {
     const env = this.own(sub(actor, 'environment'), 'ActorEnvironment')
     const location = this.own(sub(sub(actor, 'state'), 'location'), 'ActorLocation')
     const body = this.own(sub(vitals, 'body_temperature'), 'Gauge')
-    // proto3 sends no crime_stat of 0, so 0 and "not in this build" look alike: a state carrying any 5.0-only field
-    // (R30) is a 5.0 state, whose missing crime stat is 0; otherwise (LIVE) the crime stat is unknown
-    const is50 = state !== null && state !== undefined && FIVE_ZERO_STATE.some((k) => state[k] !== undefined)
     return {
       locomotion: lookup(LOCOMOTION, state?.locomotion),
       health: this.ratio(sub(vitals, 'health')),
@@ -270,7 +255,7 @@ class Reader {
       heartRate: this.num(vitals, 'heart_rate'),
       intoxication: vitals ? Math.min(1, Math.max(0, Number(vitals.intoxication_level ?? 0) / INTOXICATION_MAX)) : null,
       wallet: state ? Number(state.uec_balance ?? 0) : null,
-      crimeStat: is50 ? Number(state.crime_stat ?? 0) : null,
+      crimeStat: state ? Number(state.crime_stat ?? 0) : null, // proto3: a missing crime stat is 0
       outside: {
         temperature: this.temperature(env),
         radiation: this.num(env, 'ambient_radiation_rate'),

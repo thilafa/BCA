@@ -24,11 +24,11 @@ const settings = (telemetry = false, skin: 'keycaps' | 'tiles' = 'keycaps', allo
   logConfirm: 'ask',
   guideShown: false,
   overlay: OVERLAY_SETTINGS,
-  flight: { telemetry, allowActions, skin, sounds: true }
+  flight: { telemetry, allowActions, lanTelemetry: false, skin, sounds: true }
 })
 
 const status = (over: Partial<FlightStatus> = {}): FlightStatus => ({ state: 'off', port: null, build: null, changed: [], error: null, ...over })
-const view = (telemetry: Partial<FlightStatus> = {}, log: Partial<LogFlightState> = {}): FlightView => ({ telemetry: status(telemetry), log: { ...initialLogFlight(), ...log }, speeds: null, actions: NO_FLIGHT_ACTIONS })
+const view = (telemetry: Partial<FlightStatus> = {}, log: Partial<LogFlightState> = {}): FlightView => ({ telemetry: status(telemetry), passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log: { ...initialLogFlight(), ...log }, speeds: null, actions: NO_FLIGHT_ACTIONS })
 
 const mock = (flight: FlightView | null, over: Parameters<typeof bcaApi>[0] = {}): ReturnType<typeof bcaApi> => {
   const api = bcaApi({ settings: settings(), flight, ...over })
@@ -44,7 +44,9 @@ describe('Settings › FLIGHT', () => {
     ['waiting', { state: 'waiting', port: 2942 }, 'WAITING FOR THE GAME · PORT 2942'],
     ['connected', { state: 'connected', port: 2942 }, 'CONNECTED · PORT 2942'],
     ['schema-mismatch', { state: 'schema-mismatch', port: 2942, changed: ['ShipInfo', 'ActorInfo'] }, 'CONNECTED · GAME DATA CHANGED: SHIPINFO, ACTORINFO · THOSE READINGS ARE OFF'],
-    ['error', { state: 'error', port: 2942, error: 'THE TELEMETRY SERVICE ANSWERED WITH AN ERROR' }, 'THE TELEMETRY SERVICE ANSWERED WITH AN ERROR · PORT 2942']
+    ['error', { state: 'error', port: 2942, error: 'THE TELEMETRY SERVICE ANSWERED WITH AN ERROR' }, 'THE TELEMETRY SERVICE ANSWERED WITH AN ERROR · PORT 2942'],
+    ['wrong passphrase', { state: 'error', port: 2942, error: 'WRONG PASSPHRASE' }, 'WRONG PASSPHRASE · PORT 2942 · COPY THE GAME TELEMETRY PASSPHRASE AGAIN IN THE GAME (OPTIONS › COMMS, FOIP, VR & HEAD TRACKING)'],
+    ['no passphrase', { state: 'error', port: 2942, error: 'NO PASSPHRASE' }, 'NO PASSPHRASE · PORT 2942 · TURN ON GAME TELEMETRY IN THE GAME (OPTIONS › COMMS, FOIP, VR & HEAD TRACKING) OR PASTE ITS PASSPHRASE IN SETTINGS › FLIGHT']
   ])('renders the telemetry state %s', (_state, telemetry, text) => {
     mock(view(telemetry))
     render(<SettingsScreen />)
@@ -92,9 +94,9 @@ describe('Settings › FLIGHT', () => {
     expect(screen.getByRole('button', { name: 'GAME TELEMETRY · OFF' })).toBeDisabled()
     const flight = screen.getByRole('region', { name: 'FLIGHT' })
     expect(flight).toHaveTextContent('CHANGE ON THE PC')
-    // the notes belong to the PC-only toggles (telemetry, then ALLOW): they come before the skin pair, which a tablet may change
+    // the notes belong to the PC-only toggles (telemetry, ALLOW, then SHOW ON SECOND SCREENS): they come before the skin pair, which a tablet may change
     const notes = within(flight).getAllByText('CHANGE ON THE PC')
-    expect(notes).toHaveLength(2)
+    expect(notes).toHaveLength(3)
     for (const note of notes) expect(note.compareDocumentPosition(within(flight).getByText('FLIGHT SKIN')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
@@ -269,4 +271,29 @@ describe('Settings › FLIGHT actions', () => {
     render(<SettingsScreen />)
     expect(await within(screen.getByRole('region', { name: 'FLIGHT' })).findByRole('alert')).toHaveTextContent(/disconnected/i)
   })
+
+  it('shows where the passphrase comes from, never the passphrase, and pastes one on this PC only', async () => {
+    const api = mock({ ...view(), passphrase: { source: 'none', profileMiss: 'missing', unreadable: false } })
+    const { unmount } = render(<SettingsScreen />)
+    const flight = screen.getByRole('region', { name: 'FLIGHT' })
+    expect(flight).toHaveTextContent('NO PASSPHRASE · THE GAME PROFILE HAS NO PASSPHRASE')
+    fireEvent.change(screen.getByLabelText('Telemetry passphrase'), { target: { value: '  my-pass  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'SET TELEMETRY PASSPHRASE' }))
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ setPassphrase: 'my-pass' }))
+    await waitFor(() => expect(screen.getByLabelText('Telemetry passphrase')).toHaveValue(''))
+    expect(screen.getByRole('button', { name: 'CLEAR TELEMETRY PASSPHRASE' })).toBeDisabled()
+    unmount()
+    mock({ ...view(), passphrase: { source: 'manual', profileMiss: null, unreadable: false } }, { local: false })
+    render(<SettingsScreen />)
+    expect(screen.getByRole('region', { name: 'FLIGHT' })).toHaveTextContent('PASSPHRASE · SET IN BCA')
+    expect(screen.queryByLabelText('Telemetry passphrase')).toBeNull()
+  })
+
+  it('SHOW TELEMETRY ON SECOND SCREENS is off by default and toggles from this PC', () => {
+    const api = mock(view())
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'SHOW TELEMETRY ON SECOND SCREENS · OFF' }))
+    expect(api.updateSettings).toHaveBeenCalledWith({ flight: { lanTelemetry: true } })
+  })
 })
+

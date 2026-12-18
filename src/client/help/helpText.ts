@@ -186,11 +186,24 @@ const entries = {
   // ---- Settings › FLIGHT
   'flight.telemetry': {
     title: 'GAME TELEMETRY',
-    // enabling as reported by community projects (spec 2026-12-04-flight-hud-design.md §3); the second 5.0 line is unverified
+    // Star Citizen SDK, docs/telemetry-service.md
     body:
-      '4.10: set the user variable GRPC_CLIENT_SERVER_ENABLED=true, then quit the RSI Launcher fully and start it again. ' +
-      '5.0: add server.game.telemetry.enabled = 1 to USER.cfg; actions may also need ' +
-      'server.game.telemetry.trigger.actions.enabled = 1 (unverified).',
+      'Reads the live readings from the game on this PC. In the game: Options › Comms, FOIP, VR & Head Tracking, ' +
+      'set Game Telemetry to Yes, and Game Telemetry Actions to Yes for the FLIGHT keys.',
+    meta: 'THIS PC ONLY · OFF BY DEFAULT · STAR CITIZEN 5.0+'
+  },
+  'flight.passphrase': {
+    title: 'TELEMETRY PASSPHRASE',
+    body:
+      'The game asks for it on every connection. BCA reads it from the game profile by itself, also after a Regenerate. ' +
+      'One pasted here wins: stored encrypted on this PC, never shown or sent to second screens. CLEAR goes back to the profile.',
+    meta: 'THIS PC ONLY'
+  },
+  'flight.lanTelemetry': {
+    title: 'SHOW TELEMETRY ON SECOND SCREENS',
+    body:
+      'Sends the FLIGHT readings to your own second screens, over HTTPS only. Off, they show the FLIGHT tab without ' +
+      'readings; this PC and the overlay always have them.',
     meta: 'THIS PC ONLY · OFF BY DEFAULT'
   },
   'flight.allowActions': {
