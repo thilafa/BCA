@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { messageType, RPC } from '@core/telemetry/schema'
 import { callGrpcUnary } from '../../src/main/telemetry/grpcUnary'
 import { frameMessage } from '../../src/main/telemetry/grpcWire'
-import { startFakeGame } from '../../scripts/fake-game-server.mjs'
+import { FAKE_PASSPHRASE, startFakeGame } from '../../scripts/fake-game-server.mjs'
 
 const cleanups: (() => Promise<void> | void)[] = []
 afterEach(async () => {
@@ -70,7 +70,7 @@ function triggerRequest(action: string, holdMs?: number): Uint8Array {
 describe('callGrpcUnary', () => {
   it('lists the fake game default actions', async () => {
     const game = await fakeGame()
-    const result = await callGrpcUnary({ port: game.port, path: RPC.list, request: new Uint8Array(0) })
+    const result = await callGrpcUnary({ port: game.port, path: RPC.list, request: new Uint8Array(0), authorization: 'Bearer ' + FAKE_PASSPHRASE })
     expect(result.ok).toBe(true)
     if (!result.ok) return
     const list = messageType('ListTriggerableActionsResponse')
@@ -88,7 +88,7 @@ describe('callGrpcUnary', () => {
 
   it('triggers v_lights_on once and gets status OK', async () => {
     const game = await fakeGame()
-    const result = await callGrpcUnary({ port: game.port, path: RPC.trigger, request: triggerRequest('v_lights_on') })
+    const result = await callGrpcUnary({ port: game.port, path: RPC.trigger, request: triggerRequest('v_lights_on'), authorization: 'Bearer ' + FAKE_PASSPHRASE })
     expect(result.ok).toBe(true)
     if (!result.ok) return
     const res = messageType('TriggerGameActionResponse')
@@ -98,16 +98,16 @@ describe('callGrpcUnary', () => {
 
   it('carries hold_ms through to the game', async () => {
     const game = await fakeGame()
-    const result = await callGrpcUnary({ port: game.port, path: RPC.trigger, request: triggerRequest('v_invoke_ping', 1500) })
+    const result = await callGrpcUnary({ port: game.port, path: RPC.trigger, request: triggerRequest('v_invoke_ping', 1500), authorization: 'Bearer ' + FAKE_PASSPHRASE })
     expect(result.ok).toBe(true)
     expect(game.triggered).toEqual([{ action: 'v_invoke_ping', holdMs: 1500 }])
   })
 
   it('answers unimplemented against a LIVE 4.10 game', async () => {
-    const game = await fakeGame({ live410: true })
-    const list = await callGrpcUnary({ port: game.port, path: RPC.list, request: new Uint8Array(0) })
+    const game = await fakeGame({ noActionRpcs: true })
+    const list = await callGrpcUnary({ port: game.port, path: RPC.list, request: new Uint8Array(0), authorization: 'Bearer ' + FAKE_PASSPHRASE })
     expect(list).toMatchObject({ ok: false, error: 'unimplemented' })
-    const trigger = await callGrpcUnary({ port: game.port, path: RPC.trigger, request: triggerRequest('v_lights_on') })
+    const trigger = await callGrpcUnary({ port: game.port, path: RPC.trigger, request: triggerRequest('v_lights_on'), authorization: 'Bearer ' + FAKE_PASSPHRASE })
     expect(trigger).toMatchObject({ ok: false, error: 'unimplemented' })
     expect(game.triggered).toEqual([])
   })

@@ -31,7 +31,7 @@ const frameOf = (over: Partial<ShipFrame> = {}): HudFrame => ({ ship: shipFrame(
 /** the dial's BcaApi: `initial` opens a new telemetry store, a store keeps the subscription (no frame is re-sent) */
 function setup(speeds: ShipSpeeds | null, initial: HudFrame | null | ReturnType<typeof fakeTelemetry> = null) {
   const telemetry = initial !== null && 'push' in initial ? initial : fakeTelemetry(initial)
-  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: initialLogFlight(), speeds, actions: NO_FLIGHT_ACTIONS }
+  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log: initialLogFlight(), speeds, actions: NO_FLIGHT_ACTIONS }
   vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, flight }))
   return telemetry
 }

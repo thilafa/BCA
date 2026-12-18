@@ -229,7 +229,7 @@ describe('LOCAL SOUND (this tablet)', () => {
   const ALL_ON: FlightActions = { allowed: true, available: [...CONTROL_IDS], pending: [] }
   function pressLights(local: boolean, sounds = true) {
     const flightAction = vi.fn().mockResolvedValue({ ok: true })
-    const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: initialLogFlight(), speeds: null, actions: ALL_ON }
+    const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log: initialLogFlight(), speeds: null, actions: ALL_ON }
     const settings = { flight: { ...FLIGHT_SETTINGS, sounds } } as unknown as PublicSettings
     vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry: fakeTelemetry({ ship: shipFrame({ lights: false }), actor: null }), flight, local, flightAction, settings }))
     render(<ShipView />)

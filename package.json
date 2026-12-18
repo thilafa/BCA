@@ -22,7 +22,6 @@
     "fetch:ship-speeds": "node scripts/fetch-ship-speeds.mjs",
     "eval:reader": "node scripts/eval-reader.mjs",
     "gen:icon": "electron scripts/gen-icon.mjs",
-    "extract:telemetry": "node scripts/extract-telemetry-schema.mjs",
     "fake:game": "node scripts/fake-game-server.mjs",
     "preview:flight": "vite --config scripts/flight-preview/vite.config.mts"
   },

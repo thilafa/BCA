@@ -17,7 +17,7 @@ const ALL_ON: FlightActions = { allowed: true, available: [...CONTROL_IDS], pend
 function setup(frame: HudFrame | null, actions: FlightActions = ALL_ON, local = true) {
   const flightAction = vi.fn().mockResolvedValue({ ok: true })
   const telemetry = fakeTelemetry(frame)
-  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: initialLogFlight(), speeds: null, actions }
+  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log: initialLogFlight(), speeds: null, actions }
   vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, flight, local, flightAction }))
   return { flightAction, telemetry }
 }

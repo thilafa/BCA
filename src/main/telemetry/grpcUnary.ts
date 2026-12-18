@@ -1,22 +1,25 @@
 import http2 from 'node:http2'
 import net from 'node:net'
+import { requestHeaders } from './grpcStream'
 import { frameMessage, MessageFramer, statusOf } from './grpcWire'
 
 const DEFAULT_TIMEOUT_MS = 2_000
 const GRPC_UNIMPLEMENTED = 12
+const GRPC_UNAUTHENTICATED = 16
 
-export type GrpcUnaryError = 'refused' | 'timeout' | 'unimplemented' | 'protocol'
+export type GrpcUnaryError = 'refused' | 'timeout' | 'unimplemented' | 'unauthenticated' | 'protocol'
 
 export type GrpcUnaryResult = { ok: true; response: Uint8Array } | { ok: false; error: GrpcUnaryError; message: string }
 
 /**
  * One unary gRPC call to 127.0.0.1:<port> over cleartext HTTP/2 (prior knowledge). Never throws.
  * `refused`: the connection was refused, reset or closed before an answer. `timeout`: no answer within `timeoutMs`.
- * `unimplemented`: grpc-status 12 (the game has no such RPC, as LIVE 4.10). `protocol`: anything else that is not
+ * `unimplemented`: grpc-status 12 (the game has no such RPC). `unauthenticated`: grpc-status 16 (the passphrase is
+ * missing or wrong). `protocol`: anything else that is not
  * exactly one complete gRPC message with an explicit grpc-status 0 (another status or none, a non-gRPC answer, a bad
  * or truncated frame, no message or several).
  */
-export function callGrpcUnary(opts: { port: number; path: string; request: Uint8Array; timeoutMs?: number }): Promise<GrpcUnaryResult> {
+export function callGrpcUnary(opts: { port: number; path: string; request: Uint8Array; timeoutMs?: number; authorization?: string | null }): Promise<GrpcUnaryResult> {
   return new Promise((resolve) => {
     let over = false
     let gotHeaders = false
@@ -46,7 +49,7 @@ export function callGrpcUnary(opts: { port: number; path: string; request: Uint8
     session.on('error', failOnError)
     session.on('close', () => fail('refused', gotHeaders ? 'the connection closed before the answer was complete' : 'the connection was refused'))
 
-    const req = session.request({ ':method': 'POST', ':path': opts.path, 'content-type': 'application/grpc', te: 'trailers' })
+    const req = session.request(requestHeaders(opts.path, opts.authorization ?? null))
     req.on('error', failOnError)
     req.end(frameMessage(opts.request))
 
@@ -73,6 +76,7 @@ export function callGrpcUnary(opts: { port: number; path: string; request: Uint8
       if (over) return
       if (!gotHeaders) return fail('refused', 'the connection closed before any answer')
       if (status === GRPC_UNIMPLEMENTED) return fail('unimplemented', 'the game has no such RPC')
+      if (status === GRPC_UNAUTHENTICATED) return fail('unauthenticated', 'the passphrase is missing or wrong')
       if (status === null) return fail('protocol', 'no grpc-status in the answer')
       if (status !== 0) return fail('protocol', `grpc-status ${status}`)
       if (framer.partial) return fail('protocol', 'the answer ends inside a message')

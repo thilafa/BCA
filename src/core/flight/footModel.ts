@@ -64,7 +64,7 @@ export function footCells(actor: ActorView | null, log: LogFlightState): Record<
     thirsty: graded(actor?.thirst, low),
     drunk: graded(actor?.intoxication, (v) => (v >= DRUNK_MINOR ? 'minor' : 'off')),
     wanted: wanted(actor, log),
-    // no reliable clear signal in the schema (only the ACTOR_DOWNED event); verify on 5.0
+    // no reliable clear signal in the SDK schema: only the ACTOR_DOWNED event says it, nothing says when it ends
     downed: 'na'
   }
 }

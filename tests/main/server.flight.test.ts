@@ -1,6 +1,6 @@
 // The flight view over the socket: sent after the view message and on every change; the telemetry setting is
 // changed from this PC only.
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,8 +9,9 @@ import { loadReferenceData } from '@core/data/load'
 import { Store } from '@core/model/store'
 import { emptyState } from '@core/model/types'
 import { DEFAULT_COSTS } from '@core/plan/travel'
-import { ACTION_PENDING, ACTION_UNKNOWN, FLIGHT_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
-import type { ActionLogEntry, FlightView } from '@shared/telemetry'
+import { ACTION_PENDING, ACTION_UNKNOWN, FLIGHT_LOCAL_ONLY, PASSPHRASE_LOCAL_ONLY, type ClientMsg, type ServerMsg, type SettingsPatch } from '@shared/protocol'
+import type { ActionLogEntry, FlightView, HudFrame } from '@shared/telemetry'
+import { openTls } from '../../src/main/tls'
 import type { ActionPress } from '../../src/main/telemetry/actionGate'
 import { initialLogFlight } from '../../src/core/log/flightLog'
 import { createDefaultSettings, type Settings } from '../../src/main/settings'
@@ -67,7 +68,7 @@ async function until(cond: () => boolean, ms = 2000): Promise<void> {
 }
 
 const NO_ACTIONS = { allowed: false, available: [], pending: [] }
-const OFF: FlightView = { telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, log: initialLogFlight(), speeds: null, actions: NO_ACTIONS }
+const OFF: FlightView = { telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log: initialLogFlight(), speeds: null, actions: NO_ACTIONS }
 
 async function start(): Promise<ServerHandle> {
   const view = createViewStore({ file: join(dir, 'view.json'), onChange: () => {}, onError: () => {} })
@@ -113,11 +114,11 @@ describe('the flight view over the socket', () => {
     const b = await Client.open(server!.port)
     for (const c of [a, b]) {
       await until(() => c.flights().length === 1)
-      expect(c.flights()[0]).toEqual({ telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, log: initialLogFlight(), speeds: null, actions: NO_ACTIONS })
+      expect(c.flights()[0]).toEqual({ telemetry: { state: 'off', port: null, build: null, changed: [], error: null }, passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log: initialLogFlight(), speeds: null, actions: NO_ACTIONS })
       const types = c.messages.map((m) => m.type)
       expect(types.indexOf('flight')).toBeGreaterThan(types.indexOf('view'))
     }
-    flight = { telemetry: { state: 'connected', port: 2942, build: '5.0.1', changed: [], error: null }, log: { ...initialLogFlight(), armistice: true }, speeds: { className: 'DRAK_Ironclad', name: 'Ironclad', scm: 110, boost: 290, max: 900 }, actions: { allowed: true, available: ['gear'], pending: ['gear'] } }
+    flight = { telemetry: { state: 'connected', port: 2942, build: '5.0.1', changed: [], error: null }, passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log: { ...initialLogFlight(), armistice: true }, speeds: { className: 'DRAK_Ironclad', name: 'Ironclad', scm: 110, boost: 290, max: 900 }, actions: { allowed: true, available: ['gear'], pending: ['gear'] } }
     server!.flightChanged()
     for (const c of [a, b]) {
       await until(() => c.flights().length === 2)
@@ -147,6 +148,22 @@ describe('the flight view over the socket', () => {
     local.send({ type: 'settings.update', requestId: 'f2', patch: { flight: true as never } })
     expect(await local.ack('f2')).toMatchObject({ ok: false, error: 'flight must be an object' })
     expect(onSettings).not.toHaveBeenCalled()
+  })
+})
+
+describe('the passphrase from this PC', () => {
+  it('goes to onSettings alone, as a string; anything else is refused', async () => {
+    const pc = await Client.open(server!.port)
+    pc.send({ type: 'settings.update', requestId: 'a', patch: { setPassphrase: 'game-pass' } })
+    expect(await pc.ack('a')).toMatchObject({ ok: true })
+    expect(onSettings).toHaveBeenCalledWith({ setPassphrase: 'game-pass' })
+    pc.send({ type: 'settings.update', requestId: 'b', patch: { setPassphrase: 'x', flight: { sounds: false } } })
+    expect(await pc.ack('b')).toMatchObject({ ok: false, error: 'setPassphrase and clearPassphrase must be sent alone' })
+    pc.send({ type: 'settings.update', requestId: 'c', patch: { setPassphrase: 42 } as never })
+    expect(await pc.ack('c')).toMatchObject({ ok: false, error: 'setPassphrase must be a string' })
+    pc.send({ type: 'settings.update', requestId: 'd', patch: { clearPassphrase: true } })
+    expect(await pc.ack('d')).toMatchObject({ ok: true })
+    expect(onSettings).toHaveBeenLastCalledWith({ clearPassphrase: true })
   })
 })
 
@@ -205,6 +222,18 @@ describe.skipIf(!lanIp())('the telemetry setting from the LAN', () => {
     await server!.close()
     settings = { ...settings, lan: { ...settings.lan, enabled: true, https: false } }
     server = await start()
+  })
+
+  it('only this PC sets or clears the passphrase, or shares telemetry with second screens', async () => {
+    const lan = await Client.open(server!.port, `?token=${TOKEN}`, ip)
+    await until(() => lan.flights().length === 1)
+    lan.send({ type: 'settings.update', requestId: 'p1', patch: { setPassphrase: 'stolen' } })
+    expect(await lan.ack('p1')).toEqual({ type: 'ack', requestId: 'p1', ok: false, error: PASSPHRASE_LOCAL_ONLY })
+    lan.send({ type: 'settings.update', requestId: 'p2', patch: { clearPassphrase: true } })
+    expect(await lan.ack('p2')).toEqual({ type: 'ack', requestId: 'p2', ok: false, error: PASSPHRASE_LOCAL_ONLY })
+    lan.send({ type: 'settings.update', requestId: 'p3', patch: { flight: { lanTelemetry: true } } })
+    expect(await lan.ack('p3')).toEqual({ type: 'ack', requestId: 'p3', ok: false, error: FLIGHT_LOCAL_ONLY })
+    expect(onSettings).not.toHaveBeenCalled()
   })
 
   it('only this PC changes the telemetry setting', async () => {
@@ -275,3 +304,78 @@ describe.skipIf(!lanIp())('the telemetry setting from the LAN', () => {
     expect(lan.messages.some((m) => m.type === 'flight.sound')).toBe(false)
   })
 })
+
+describe.skipIf(!lanIp())('HUD readings on a second screen (licence §5: the owner allows it, and only over HTTPS)', () => {
+  const ip = lanIp()!
+  const HUD: HudFrame = { ship: null, actor: null }
+  let tlsDir: string
+  const safeStorage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (plain: string) => Buffer.from(Buffer.from(plain, 'utf8').map((b) => b ^ 0x5a)),
+    decryptString: (enc: Buffer) => Buffer.from(enc.map((b) => b ^ 0x5a)).toString('utf8')
+  }
+  const startLan = async (https: boolean, lanTelemetry: boolean): Promise<ServerHandle> => {
+    await server!.close()
+    settings = { ...settings, lan: { ...settings.lan, enabled: true, https }, flight: { ...settings.flight, lanTelemetry } }
+    const view = createViewStore({ file: join(dir, 'view.json'), onChange: () => {}, onError: () => {} })
+    return startServer({
+      store: new Store(emptyState(), ref, DEFAULT_COSTS),
+      ref,
+      settings: () => settings,
+      staticDir: dir,
+      onSettings,
+      onResync: () => {},
+      port: 0,
+      view,
+      flight: { view: () => flight, frame: () => HUD, action: (req) => onAction(req), actionLog: () => LOG },
+      ...(https && { openTls: () => openTls({ dir: tlsDir, safeStorage, interfaces: networkInterfaces }), tlsCheckMs: 30 })
+    })
+  }
+  /** subscribes and returns every telemetry frame it gets */
+  const subscribe = async (ws: WebSocket): Promise<(HudFrame | null)[]> => {
+    const frames: (HudFrame | null)[] = []
+    ws.on('message', (d) => {
+      const m = JSON.parse(d.toString()) as ServerMsg
+      if (m.type === 'telemetry') frames.push(m.frame)
+    })
+    await new Promise<void>((res, rej) => {
+      ws.once('open', () => res())
+      ws.once('error', rej)
+    })
+    ws.send(JSON.stringify({ type: 'telemetry.subscribe', requestId: 't1' } satisfies ClientMsg))
+    await until(() => frames.length >= 1)
+    return frames
+  }
+  const local = (): WebSocket => {
+    const ws = new WebSocket(`ws://127.0.0.1:${server!.port}/ws`)
+    sockets.push({ ws } as Client)
+    return ws
+  }
+
+  beforeEach(() => {
+    tlsDir = mkdtempSync(join(tmpdir(), 'bca-flight-tls-'))
+  })
+  afterEach(() => rmSync(tlsDir, { recursive: true, force: true }))
+
+  it('a second screen over plain HTTP gets null frames even when allowed; this PC gets the readings', async () => {
+    server = await startLan(false, true)
+    const lanWs = new WebSocket(`ws://${ip}:${server.port}/ws?token=${TOKEN}`)
+    sockets.push({ ws: lanWs } as Client)
+    expect(await subscribe(lanWs)).toEqual([null])
+    expect(await subscribe(local())).toEqual([HUD])
+  })
+
+  it('a second screen over HTTPS gets the readings only while SHOW TELEMETRY ON SECOND SCREENS is on', async () => {
+    server = await startLan(true, false)
+    const ca = readFileSync(join(tlsDir, 'tls', 'ca.crt'), 'utf8')
+    const lanWs = new WebSocket(`wss://${ip}:${server.port}/ws?token=${TOKEN}`, { ca })
+    sockets.push({ ws: lanWs } as Client)
+    const frames = await subscribe(lanWs)
+    expect(frames).toEqual([null])
+    settings = { ...settings, flight: { ...settings.flight, lanTelemetry: true } }
+    server.telemetryFrame()
+    await until(() => frames.length === 2)
+    expect(frames[1]).toEqual(HUD)
+  })
+})
+

@@ -27,7 +27,7 @@ const settings = (skin: FlightSkin = 'keycaps'): PublicSettings => ({
   logConfirm: 'ask',
   guideShown: false,
   overlay: OVERLAY_SETTINGS,
-  flight: { telemetry: true, allowActions: false, skin, sounds: true }
+  flight: { telemetry: true, allowActions: false, lanTelemetry: false, skin, sounds: true }
 })
 
 /** a complete on-foot actor (the prototype's demo values) */
@@ -213,7 +213,7 @@ describe('FlightScreen', () => {
 
   it('the strip shows the next stop and the ship from the log while telemetry has no name', () => {
     const telemetry = fakeTelemetry()
-    const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }, speeds: null, actions: NO_FLIGHT_ACTIONS }
+    const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log: { armistice: null, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }, speeds: null, actions: NO_FLIGHT_ACTIONS }
     vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, settings: settings(), flight }))
     render(<FlightScreen />)
     const strip = document.querySelector('.strip')!
@@ -231,7 +231,7 @@ describe('connection state in the strip (§5.5)', () => {
   function mount(telemetryOn: boolean, over: Partial<FlightStatus>): HTMLElement {
     const s = settings()
     s.flight.telemetry = telemetryOn
-    vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry: fakeTelemetry(), settings: s, flight: { telemetry: status(over), log: { ...initialLogFlight(), shipClass: 'DRAK_Ironclad' }, speeds: null, actions: NO_FLIGHT_ACTIONS } }))
+    vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry: fakeTelemetry(), settings: s, flight: { telemetry: status(over), passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log: { ...initialLogFlight(), shipClass: 'DRAK_Ironclad' }, speeds: null, actions: NO_FLIGHT_ACTIONS } }))
     render(<FlightScreen />)
     return document.querySelector('.strip')!
   }
@@ -343,7 +343,7 @@ describe('flight icons', () => {
 
 describe('ON FOOT shows the on-foot view (slice 5)', () => {
   const log = { armistice: true, jurisdiction: null, monitored: null, shipClass: 'DRAK_Ironclad', quantum: { destination: null, calibrating: false, arrivedAt: null }, hangarGrantedAt: null, crimeStatRaisedAt: null }
-  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log, speeds: null, actions: NO_FLIGHT_ACTIONS }
+  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log, speeds: null, actions: NO_FLIGHT_ACTIONS }
   const FOOT_HEADINGS = ['HEALTH', 'BODY', 'WARNINGS · STATUS', 'OUTSIDE', 'EMOTES']
   const SHIP_ONLY = ['SPEED', 'HEADING · ALTITUDE', 'SHIELDS · HULL · FUEL', 'POWER', 'RADAR', 'QUANTUM']
   const heading = (name: string): HTMLElement | null => screen.queryByRole('heading', { name })

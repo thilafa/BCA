@@ -1,5 +1,6 @@
 import type { KeyProvider, KeySource } from '../shared/protocol'
 import { isObject, quarantine, readIfExists, writeFileAtomic } from './persistence'
+import { passphraseProblem } from './telemetry/passphrase'
 
 /** The part of Electron's safeStorage the store needs; tests inject a fake. */
 export interface SafeStorageLike {
@@ -8,23 +9,26 @@ export interface SafeStorageLike {
   decryptString(encrypted: Buffer): string
 }
 
+/** What the store keeps: the AI readers' API keys and the game's telemetry passphrase (Settings › FLIGHT). */
+export type SecretName = KeyProvider | 'telemetry'
+
 export interface SecretStore {
   /** Encrypts and saves the key; throws (without the key in the message) when it cannot. */
-  set(provider: KeyProvider, key: string): Promise<void>
-  clear(provider: KeyProvider): Promise<void>
+  set(provider: SecretName, key: string): Promise<void>
+  clear(provider: SecretName): Promise<void>
   /** the key, or null when none is stored or it cannot be decrypted on this PC */
-  get(provider: KeyProvider): string | null
+  get(provider: SecretName): string | null
   /** a stored key that can be decrypted here */
-  has(provider: KeyProvider): boolean
+  has(provider: SecretName): boolean
   /** a blob is stored but cannot be decrypted here (another profile, encryption unavailable) */
-  unreadable(provider: KeyProvider): boolean
+  unreadable(provider: SecretName): boolean
   /** set when secrets.json was corrupt and moved aside or could not be read; null otherwise */
   readonly warning: string | null
 }
 
 export const MAX_KEY_LENGTH = 500
 export const ENCRYPTION_UNAVAILABLE = 'KEY NOT SAVED: this PC cannot encrypt secrets (OS encryption is unavailable)'
-const PROVIDERS: KeyProvider[] = ['claude', 'openai']
+const PROVIDERS: SecretName[] = ['claude', 'openai', 'telemetry']
 
 /** An explanation when `key` cannot be a key (never includes the key), else null. */
 export function validateKey(key: unknown): string | null {
@@ -34,7 +38,7 @@ export function validateKey(key: unknown): string | null {
   return null
 }
 
-type Blobs = Partial<Record<KeyProvider, string>>
+type Blobs = Partial<Record<SecretName, string>>
 
 /**
  * Keys live in `file` as base64 of the safeStorage-encrypted bytes, never in plain text. A blob that
@@ -43,7 +47,7 @@ type Blobs = Partial<Record<KeyProvider, string>>
  */
 export function createSecretStore(file: string, safeStorage: SafeStorageLike): SecretStore {
   let blobs: Blobs = {}
-  const plain = new Map<KeyProvider, string>() // keys that decrypted at load or were just encrypted
+  const plain = new Map<SecretName, string>() // keys that decrypted at load or were just encrypted
   let warning: string | null = null
 
   const tryDecrypt = (blob: string): string | null => {
@@ -96,7 +100,9 @@ export function createSecretStore(file: string, safeStorage: SafeStorageLike): S
 
   return {
     set(provider, key) {
-      const problem = validateKey(key)
+      // the passphrase is stored trimmed; it may hold spaces inside, which an API key may not
+      if (provider === 'telemetry' && typeof key === 'string') key = key.trim()
+      const problem = provider === 'telemetry' ? passphraseProblem(key) : validateKey(key)
       if (problem) return Promise.reject(new Error(problem))
       return serialized(
         () => {

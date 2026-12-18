@@ -3,8 +3,8 @@ import net from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseProductVersion, parseServicesPort } from '@core/log/servicesLine'
 import type { FlightStatus, TelemetryFrame } from '@shared/telemetry'
-import { BACKOFF_AFTER, createTelemetryReader, type TelemetryReader } from '../../src/main/telemetry/reader'
-import { startFakeGame } from '../../scripts/fake-game-server.mjs'
+import { BACKOFF_AFTER, GAME_HAS_NO_PASSPHRASE, NO_PASSPHRASE, WRONG_PASSPHRASE, createTelemetryReader, type TelemetryReader } from '../../src/main/telemetry/reader'
+import { FAKE_PASSPHRASE, startFakeGame } from '../../scripts/fake-game-server.mjs'
 import { encodeFrame, FLYING, withUnknownField } from '../builders/telemetry'
 
 const fast = { retryMs: 30, backoffMs: 120 }
@@ -79,7 +79,7 @@ function make(port: number): { r: TelemetryReader; seen: FlightStatus[]; frames:
   const seen: FlightStatus[] = []
   const frames: TelemetryFrame[] = []
   const raw: Uint8Array[] = []
-  const r = createTelemetryReader({ port, onFrame: (f) => frames.push(f), onStatus: (s) => seen.push(s), onRaw: (b) => raw.push(b), ...fast })
+  const r = createTelemetryReader({ port, passphrase: () => FAKE_PASSPHRASE, onFrame: (f) => frames.push(f), onStatus: (s) => seen.push(s), onRaw: (b) => raw.push(b), ...fast })
   readers.push(r)
   return { r, seen, frames, raw }
 }
@@ -215,7 +215,7 @@ describe('telemetry reader', () => {
     const dead = await slammingServer()
     const other = await slammingServer()
     cleanups.push(dead.stop, other.stop)
-    const r = createTelemetryReader({ port: dead.port, onFrame() {}, onStatus() {}, ...slow })
+    const r = createTelemetryReader({ port: dead.port, passphrase: () => FAKE_PASSPHRASE, onFrame() {}, onStatus() {}, ...slow })
     readers.push(r)
     r.start()
     const longGap = (): number => dead.times.findIndex((t, i) => i > 0 && t - dead.times[i - 1]! >= slow.backoffMs * 0.6)
@@ -289,7 +289,7 @@ describe('telemetry reader', () => {
     const hold = await holdingServer()
     cleanups.push(hold.stop)
     const seen: FlightStatus[] = []
-    const r = createTelemetryReader({ port: hold.port, onFrame() {}, onStatus: (s) => seen.push(s), ...fast, connectTimeoutMs: 60 })
+    const r = createTelemetryReader({ port: hold.port, passphrase: () => FAKE_PASSPHRASE, onFrame() {}, onStatus: (s) => seen.push(s), ...fast, connectTimeoutMs: 60 })
     readers.push(r)
     r.start()
     await until(() => hold.opened() >= 2)
@@ -304,6 +304,7 @@ describe('telemetry reader', () => {
     let moved = false
     const seen: FlightStatus[] = []
     const r = createTelemetryReader({
+      passphrase: () => FAKE_PASSPHRASE,
       port: a.port,
       onFrame() {},
       onStatus: (s) => {
@@ -365,6 +366,7 @@ describe('telemetry reader', () => {
     let raws = 0
     let statuses = 0
     const r = createTelemetryReader({
+      passphrase: () => FAKE_PASSPHRASE,
       port: game.port,
       onFrame: () => {
         frames += 1
@@ -395,6 +397,7 @@ describe('telemetry reader', () => {
     const game = await fakeGame()
     let frames = 0
     const r = createTelemetryReader({
+      passphrase: () => FAKE_PASSPHRASE,
       port: game.port,
       onFrame: () => (frames += 1),
       onStatus: (s) => {
@@ -460,5 +463,74 @@ describe('telemetry reader', () => {
     game.push(FLYING)
     await until(() => r.status.state === 'connected' && frames.length === 1)
     expect(r.status).toMatchObject({ state: 'connected', port: game.port, build: '5.0.203.46557' })
+  })
+
+  describe('passphrase', () => {
+    function withPassphrase(port: number, current: { value: string | null }): { r: TelemetryReader; seen: FlightStatus[] } {
+      const seen: FlightStatus[] = []
+      const r = createTelemetryReader({ port, passphrase: () => current.value, onFrame() {}, onStatus: (s) => seen.push(s), ...fast })
+      readers.push(r)
+      return { r, seen }
+    }
+
+    it('sends it as authorization metadata on the stream', async () => {
+      const game = await fakeGame()
+      const { r } = make(game.port)
+      r.start()
+      await until(() => game.streams === 1)
+      expect(game.authorizations).toEqual([`Bearer ${FAKE_PASSPHRASE}`])
+    })
+
+    it('dials nothing without one, says so, and connects as soon as one is set', async () => {
+      const game = await fakeGame()
+      const current: { value: string | null } = { value: null }
+      const { r } = withPassphrase(game.port, current)
+      r.start()
+      await sleep(fast.retryMs * 4)
+      expect(game.authorizations).toEqual([])
+      expect(r.status).toMatchObject({ state: 'error', error: NO_PASSPHRASE })
+      current.value = FAKE_PASSPHRASE
+      r.passphraseChanged()
+      await until(() => game.streams === 1)
+    })
+
+    it('never sends a refused passphrase again, and connects when the profile holds a new one (Regenerate)', async () => {
+      const game = await fakeGame()
+      const current: { value: string | null } = { value: 'old-one' }
+      const { r } = withPassphrase(game.port, current)
+      r.start()
+      await until(() => r.status.error === WRONG_PASSPHRASE)
+      await sleep(fast.retryMs * 5)
+      expect(game.authorizations).toEqual(['Bearer old-one'])
+      current.value = FAKE_PASSPHRASE
+      await until(() => game.streams === 1)
+      expect(game.authorizations).toEqual(['Bearer old-one', `Bearer ${FAKE_PASSPHRASE}`])
+    })
+
+    it('stops on a Regenerate in the game until the new passphrase is there', async () => {
+      const game = await fakeGame()
+      const current: { value: string | null } = { value: FAKE_PASSPHRASE }
+      const { r } = withPassphrase(game.port, current)
+      r.start()
+      await until(() => game.streams === 1)
+      game.push(FLYING)
+      await until(() => r.status.state === 'connected')
+      game.regenerate('brand-new')
+      await until(() => r.status.error === WRONG_PASSPHRASE)
+      const sent = game.authorizations.length
+      await sleep(fast.retryMs * 4)
+      expect(game.authorizations).toHaveLength(sent)
+      current.value = 'brand-new'
+      await until(() => game.streams === 1)
+    })
+
+    it('reports a game that has no passphrase yet, and keeps trying', async () => {
+      const game = await fakeGame({ passphrase: null })
+      const { r } = make(game.port)
+      r.start()
+      await until(() => r.status.error === GAME_HAS_NO_PASSPHRASE)
+      await until(() => game.authorizations.length >= 2)
+      expect(r.status.state).toBe('error')
+    })
   })
 })

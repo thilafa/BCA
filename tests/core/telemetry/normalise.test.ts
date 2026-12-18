@@ -22,7 +22,7 @@ describe('normalise', () => {
     expect(f.changed).toEqual([])
   })
 
-  it('maps the rest of the LIVE readings', () => {
+  it('maps the rest of the flight readings', () => {
     const f = normalise(encodeFrame(FLYING))
     expect(f.ship).toMatchObject({
       name: 'Starlifter C2',
@@ -32,7 +32,7 @@ describe('normalise', () => {
       g: 1.5,
       gMax: 12,
       hydrogen: 0.75,
-      quantumFuel: null,
+      quantumFuel: 0.5,
       boost: { engaged: false, reserves: 1 },
       landed: false,
       vtol: null,
@@ -44,7 +44,7 @@ describe('normalise', () => {
     expect(f.actor).toBeNull()
   })
 
-  it('gives null, not zero, for what LIVE does not send', () => {
+  it('gives null, not zero, for the sub-messages a vehicle state leaves out', () => {
     const f = normalise(encodeFrame(FLYING))
     expect(f.ship).toMatchObject({ shields: null, hull: null, masterMode: null, quantum: null })
   })
@@ -88,31 +88,18 @@ describe('normalise', () => {
     expect(f.ship!.assists).toEqual({ decoupled: true, gSafe: false, proximity: false, esp: false })
   })
 
-  it('reads quantum fuel only from a 5.0-shaped vehicle state; LIVE never sends it, so it is unknown there (T2)', () => {
-    const fuel = (frame: Record<string, unknown>) => normalise(encodeFrame(frame)).ship!.quantumFuel
-    expect(fuel(FLYING)).toBeNull()
-    expect(fuel(over(FLYING, { quantum_fuel: 0 }))).toBeNull()
-    expect(fuel(FLYING_50)).toBe(0.5)
-    expect(fuel(over(FLYING_50, { quantum_fuel: 0 }))).toBe(0)
-    const state = (FLYING.vehicle as { state: Record<string, unknown> }).state
-    for (const marker of [
-      { shields: { level: 0.5 } },
-      { health: 1 },
-      { master_mode: { mode: 'VEHICLE_MASTER_MODE_NAVIGATION' } },
-      { quantum_travel: { state: 'QUANTUM_TRAVEL_STATE_IDLE' } }
-    ]) {
-      expect(fuel({ vehicle: { state: { ...state, ...marker } } }), Object.keys(marker)[0]).toBe(0.5)
-    }
-  })
-
-  it('reads a missing hull as 0 on a 5.0-shaped vehicle state, unknown on LIVE (T3)', () => {
-    const hull = (frame: Record<string, unknown>) => normalise(encodeFrame(frame)).ship!.hull
+  it('reads altitude, quantum fuel and hull as unknown when the game leaves them out, 0 when it sends 0 (SDK presence)', () => {
+    const ship = (frame: Record<string, unknown>) => normalise(encodeFrame(frame)).ship!
     const state = (FLYING_50.vehicle as { state: Record<string, unknown> }).state
-    const { health: _gone, ...noHealth } = state
-    expect(hull({ vehicle: { state: noHealth } })).toBe(0)
-    expect(hull({ vehicle: { state: { ...state, health: 0 } } })).toBe(0)
-    expect(hull(FLYING_50)).toBe(0.87)
-    expect(hull(FLYING)).toBeNull()
+    const flight = state.flight as Record<string, unknown>
+    const instruments = flight.instruments as Record<string, unknown>
+    const { altitude: _a, quantum_fuel: _q, ...bare } = instruments
+    const { health: _h, ...noHealth } = state
+    const out = ship({ vehicle: { state: { ...noHealth, flight: { ...flight, instruments: bare } } } })
+    expect(out).toMatchObject({ altitude: null, quantumFuel: null, hull: null })
+    const zero = ship({ vehicle: { state: { ...state, health: 0, flight: { ...flight, instruments: { ...instruments, altitude: 0, quantum_fuel: 0 } } } } })
+    expect(zero).toMatchObject({ altitude: 0, quantumFuel: 0, hull: 0 })
+    expect(ship(FLYING_50)).toMatchObject({ quantumFuel: 0.5, hull: 0.87 })
   })
 
   it('reads an outside temperature at or below -273 °C (vacuum, first frames) as unknown (T4)', () => {
@@ -255,34 +242,29 @@ describe('normalise', () => {
     })
   })
 
-  it('reads the intoxication level as a ratio of the assumed maximum, clamped; unknown without vitals (R34)', () => {
+  it('reads the intoxication level (0 sober to 3 overdosed) as a ratio, clamped; unknown without vitals', () => {
     const at = (vitals: Record<string, unknown> | undefined) => normalise(encodeFrame({ actor: { vitals, state: { locomotion: 1 } } })).actor!.intoxication
-    expect(INTOXICATION_MAX).toBe(100)
+    expect(INTOXICATION_MAX).toBe(3)
     expect(at({ intoxication_level: 0, heart_rate: 70 })).toBe(0)
-    expect(at({ intoxication_level: 50 })).toBe(0.5)
-    expect(at({ intoxication_level: 250 })).toBe(1)
-    expect(at({ intoxication_level: -20 })).toBe(0)
+    expect(at({ intoxication_level: 1 })).toBeCloseTo(1 / 3)
+    expect(at({ intoxication_level: 2 })).toBeCloseTo(2 / 3)
+    expect(at({ intoxication_level: 3 })).toBe(1)
+    expect(at({ intoxication_level: 9 })).toBe(1)
+    expect(at({ intoxication_level: -1 })).toBe(0)
     expect(at(undefined)).toBeNull()
   })
 
-  it('reads the crime stat as a number, 0 included, on a 5.0-shaped state (R30)', () => {
+  it('reads the crime stat as a number, 0 included, from any actor state', () => {
     const at = (state: Record<string, unknown>) => normalise(encodeFrame({ actor: { state } })).actor!.crimeStat
     expect(at({ crime_stat: 0, player_name: 'Pilot' })).toBe(0)
-    expect(at({ location: { armistice_zone: false } })).toBe(0)
-    expect(at({ operator_mode: 'ACTOR_OPERATOR_MODE_FLIGHT' })).toBe(0)
-    expect(at({ tracked_contract: {} })).toBe(0)
-    expect(at({ crime_stat: 3, player_name: 'Pilot' })).toBe(3)
+    expect(at({ locomotion: 'ACTOR_LOCOMOTION_STATE_ON_FOOT', uec_balance: 10 })).toBe(0)
+    expect(at({ crime_stat: 3 })).toBe(3)
+    expect(normalise(encodeFrame({ actor: { vitals: { heart_rate: 70 } } })).actor!.crimeStat).toBeNull()
   })
 
-  it('reads the crime stat as unknown on a LIVE-shaped state, whatever it says (R30)', () => {
-    const at = (state: Record<string, unknown>) => normalise(encodeFrame({ actor: { state } })).actor!.crimeStat
-    expect(at({ locomotion: 'ACTOR_LOCOMOTION_STATE_ON_FOOT', uec_balance: 10 })).toBeNull()
-    expect(at({ crime_stat: 3 })).toBeNull()
-  })
-
-  it('reads a crime stat of zero as unknown and an absent location as null', () => {
+  it('reads an absent location as null', () => {
     const f = normalise(encodeFrame({ actor: { state: { crime_stat: 0 } } }))
-    expect(f.actor).toMatchObject({ crimeStat: null, jurisdiction: null, armistice: null })
+    expect(f.actor).toMatchObject({ crimeStat: 0, jurisdiction: null, armistice: null })
     expect(f.actor!.outside).toEqual({ temperature: null, radiation: null, breathable: null, gravity: null, pressure: null })
   })
 
@@ -298,7 +280,7 @@ describe('normalise', () => {
     expect(f.actor!.outside).toMatchObject({ gravity: 9, breathable: true })
   })
 
-  it('maps the 5.0 additions', () => {
+  it('maps shields, hull, master mode and quantum travel', () => {
     const f = normalise(encodeFrame(FLYING_50))
     expect(f.ship).toMatchObject({
       hull: 0.87,

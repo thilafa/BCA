@@ -39,6 +39,21 @@ describe('secret store', () => {
     expect(createSecretStore(file, fakeStorage()).get('claude')).toBe(KEY)
   })
 
+  it('keeps the telemetry passphrase encrypted beside the keys: trimmed, spaces inside allowed, checked as a passphrase', async () => {
+    const store = createSecretStore(file, fakeStorage())
+    await store.set('claude', KEY)
+    await store.set('telemetry', '  pilot vanguard missile ')
+    expect(readFileSync(file, 'utf8')).not.toContain('pilot vanguard')
+    const again = createSecretStore(file, fakeStorage())
+    expect(again.get('telemetry')).toBe('pilot vanguard missile')
+    expect(again.get('claude')).toBe(KEY)
+    await expect(store.set('telemetry', 'naïve')).rejects.toThrow('printable ASCII')
+    await expect(store.set('telemetry', 'x'.repeat(129))).rejects.toThrow('longer than 128')
+    await store.clear('telemetry')
+    expect(createSecretStore(file, fakeStorage()).has('telemetry')).toBe(false)
+    expect(createSecretStore(file, fakeStorage()).get('claude')).toBe(KEY)
+  })
+
   it('refuses to store when encryption is unavailable, with a clear error that omits the key', async () => {
     const store = createSecretStore(file, fakeStorage(false))
     const err = await store.set('claude', KEY).catch((e: Error) => e)

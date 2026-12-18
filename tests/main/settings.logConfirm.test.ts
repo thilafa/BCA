@@ -22,6 +22,8 @@ const deps = () => ({
   flightChanged: vi.fn(),
   setKey: vi.fn(async () => {}),
   clearKey: vi.fn(async () => {}),
+  setPassphrase: vi.fn(async () => {}),
+  clearPassphrase: vi.fn(async () => {}),
   broadcastStatus: vi.fn()
 })
 

@@ -33,6 +33,7 @@ export const OVERLAY_SETTINGS_LOCAL_ONLY = 'OVERLAY SETTINGS CAN ONLY BE CHANGED
 export const hotkeyTaken = (accelerator: string): string => `HOTKEY ALREADY USED: ${accelerator}`
 /** The ack error for a FLIGHT setting change (the game telemetry on/off) from a LAN device: it opens a connection from this PC. */
 export const FLIGHT_LOCAL_ONLY = 'FLIGHT SETTINGS CAN ONLY BE CHANGED ON THIS PC'
+export const PASSPHRASE_LOCAL_ONLY = 'THE TELEMETRY PASSPHRASE CAN ONLY BE CHANGED ON THIS PC'
 /** flight.action refused: ALLOW BCA TO SEND ACTIONS TO THE GAME is off. */
 export const ACTIONS_OFF = 'SENDING ACTIONS TO THE GAME IS OFF'
 /** flight.action refused: the game did not list this control's action (or no list), or its state forbids it now. */
@@ -203,11 +204,11 @@ export interface PublicSettings {
   /** the in-game overlay; changed on this PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
   overlay: OverlaySettings
   /**
-   * flight data: whether BCA reads the game's local telemetry service and whether it may send the owner's presses to
-   * the game (both changed on this PC only, FLIGHT_LOCAL_ONLY; actions off by default), the FLIGHT tab's skin and
-   * FLIGHT SOUNDS (any device)
+   * flight data: whether BCA reads the game's local telemetry service, whether it may send the owner's presses to
+   * the game and whether second screens get the HUD readings (`lanTelemetry`, only over HTTPS) (all three changed on
+   * this PC only, FLIGHT_LOCAL_ONLY; off by default), the FLIGHT tab's skin and FLIGHT SOUNDS (any device)
    */
-  flight: { telemetry: boolean; allowActions: boolean; skin: FlightSkin; sounds: boolean }
+  flight: { telemetry: boolean; allowActions: boolean; lanTelemetry: boolean; skin: FlightSkin; sounds: boolean }
 }
 
 /** how a game-log completion confirms its stop part (Polish 2 §1); 'ask' by default */
@@ -220,8 +221,12 @@ export type SettingsPatch = Partial<Pick<PublicSettings, 'logPath' | 'channel' |
   reader?: Partial<ReaderSettings>
   /** fields to change; validated by the settings controller. This PC only (OVERLAY_SETTINGS_LOCAL_ONLY) */
   overlay?: OverlayPatch
-  /** `telemetry` and `allowActions` are this PC only (FLIGHT_LOCAL_ONLY); `skin` and `sounds` may come from any device */
-  flight?: { telemetry?: boolean; allowActions?: boolean; skin?: FlightSkin; sounds?: boolean }
+  /** `telemetry`, `allowActions` and `lanTelemetry` are this PC only (FLIGHT_LOCAL_ONLY); `skin` and `sounds` may come from any device */
+  flight?: { telemetry?: boolean; allowActions?: boolean; lanTelemetry?: boolean; skin?: FlightSkin; sounds?: boolean }
+  /** stores the game's telemetry passphrase encrypted; never echoed back. This PC only (PASSPHRASE_LOCAL_ONLY), sent alone */
+  setPassphrase?: string
+  /** forgets the stored passphrase: BCA goes back to the one in the game profile. This PC only, sent alone */
+  clearPassphrase?: true
   /** stores an API key encrypted; the key is never echoed back */
   setKey?: { provider: KeyProvider; key: string }
   clearKey?: KeyProvider
