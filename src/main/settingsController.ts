@@ -18,6 +18,9 @@ export interface SettingsControllerDeps {
   /** stores the key encrypted (it is not part of settings.json); rejects when it cannot */
   setKey(provider: KeyProvider, key: string): Promise<void>
   clearKey(provider: KeyProvider): Promise<void>
+  /** stores or forgets the telemetry passphrase (encrypted, like the keys) */
+  setPassphrase(passphrase: string): Promise<void>
+  clearPassphrase(): Promise<void>
   broadcastStatus(): void
 }
 
@@ -120,11 +123,13 @@ export function createSettingsController(initial: Settings, deps: SettingsContro
           if (costs) deps.setCosts(costs)
           if (capture) deps.captureChanged(capture)
           if (overlay || hotkeyChanged) deps.overlayChanged(next.overlay, next.capture)
-          if (flight && (flight.telemetry !== previousFlight.telemetry || flight.allowActions !== previousFlight.allowActions)) deps.flightChanged(flight)
+          if (flight && (flight.telemetry !== previousFlight.telemetry || flight.allowActions !== previousFlight.allowActions || flight.lanTelemetry !== previousFlight.lanTelemetry)) deps.flightChanged(flight)
           if (logChanged) deps.restartLog()
         }
         if (patch.setKey) await deps.setKey(patch.setKey.provider, patch.setKey.key)
         if (patch.clearKey) await deps.clearKey(patch.clearKey)
+        if (patch.setPassphrase !== undefined) await deps.setPassphrase(patch.setPassphrase)
+        if (patch.clearPassphrase) await deps.clearPassphrase()
         if (patch.lanEnabled !== undefined && patch.lanEnabled !== settings.lan.enabled) await setLan('enabled', patch.lanEnabled)
         if (patch.lanHttps !== undefined && patch.lanHttps !== settings.lan.https) await setLan('https', patch.lanHttps)
         if (patch.lanPort !== undefined && patch.lanPort !== settings.lan.port) await setLan('port', patch.lanPort)

@@ -52,10 +52,10 @@ no writes to game files. It learns about your contracts from three sources only:
    and read by local OCR or, if you choose, by an AI model (Claude or OpenAI) with your own API key;
 3. your manual edits.
 
-Separately, BCA can optionally read the game's own local telemetry service on this PC. It is off by default (Settings
-› FLIGHT › GAME TELEMETRY), connects only to your own PC (loopback) and sends nothing to the internet. While it is on,
-BCA asks the game for its telemetry stream and, once per connection, which actions the game accepts (asking sends no
-action to the game). BCA sends an action to the game only when you press its key on the HUD, and
+Separately, BCA can optionally read the game's own local telemetry service on this PC (Star Citizen 5.0 and later, see
+[Game telemetry](#game-telemetry)). It is off by default (Settings › FLIGHT › GAME TELEMETRY), connects only to your
+own PC (loopback) and sends nothing to the internet. While it is on, BCA asks the game for its telemetry stream and,
+once per connection, which actions the game accepts (asking sends no action to the game). BCA sends an action to the game only when you press its key on the HUD, and
 only while **Settings › FLIGHT › ALLOW BCA TO SEND ACTIONS TO THE GAME** is on (off by default, changed on the PC
 only). It never sends an action you did not press, never sends one twice, and never sends self-destruct. Settings ›
 FLIGHT shows the connection state, what `Game.log` says about your ship and position, and the last actions sent.
@@ -243,10 +243,42 @@ BCA also allows cargo beyond the ship's grids when you need it; those boxes are 
 
 The **HUD** is a ship HUD: speed, heading and altitude, G, the warning and status lamps, shields, hull and fuel, the
 POWER, SHIP and FLIGHT keys, the requests and the quantum state. Its readings come from the game's local telemetry
-service (**Settings › FLIGHT › GAME TELEMETRY**, off by default; the full set needs Star Citizen 5.0) and, where the
+service (**Settings › FLIGHT › GAME TELEMETRY**, off by default; see [Game telemetry](#game-telemetry)) and, where the
 log says it, from `Game.log` (your ship's class, the quantum target, armistice). Every key and button is drawn with
-the state the game reports. BCA never invents a reading: one the game did not send shows `—`, and a key whose state
-is unknown shows its two actions unlit, so with telemetry off, or on today's LIVE build, that is most of the HUD.
+the state the game reports. BCA never invents a reading: one the game did not send shows `—` (altitude away from a
+planet, quantum fuel on a ship without a quantum drive), and a key whose state is unknown shows its two actions
+unlit, so with telemetry off that is most of the HUD.
+
+### Game telemetry
+
+BCA uses the telemetry service that Cloud Imperium Games documents for third-party tools in the
+[Star Citizen SDK](https://github.com/cig-oss/starcitizen-sdk). It needs Star Citizen 5.0 or later.
+
+1. In the game, open **Options › Comms, FOIP, VR & Head Tracking** and scroll to the end. Set **Game Telemetry** to
+   **Yes**. For the HUD keys to send actions, also set **Game Telemetry Actions** to **Yes**.
+2. In BCA, turn on **Settings › FLIGHT › GAME TELEMETRY**.
+3. The game asks for a **passphrase** on every connection. BCA reads it by itself from your game profile, in the
+   game folder next to the `Game.log` BCA reads, and picks up a new one after you press **Regenerate** in the game.
+   If Settings › FLIGHT says **NO PASSPHRASE**, copy it in the game with the **Game Telemetry Passphrase** button and
+   paste it under **Settings › FLIGHT › TELEMETRY PASSPHRASE** (PC only). A pasted passphrase is stored encrypted
+   on the PC, never shown again, never written to logs and never sent to second screens; **CLEAR** goes back to the
+   profile's.
+
+Settings › FLIGHT says what is wrong when the game refuses: **WRONG PASSPHRASE** (copy it again; BCA does not retry a
+refused passphrase, so it cannot lock the game's service), **GAME HAS NO PASSPHRASE YET** (Game Telemetry is not on
+in the game) or **WAITING FOR THE GAME**. Leave the game's **Local Services Access** option on **Local Only**: BCA
+connects only to `127.0.0.1`.
+
+**Ship and position from the game.** While telemetry is connected, BCA also fills in two things you would
+otherwise set by hand. When you sit in the pilot seat of a cargo ship BCA knows, it becomes the current ship (only
+while no box is placed in the hold, since switching ship clears placements). When you are on foot, or in a landed
+ship, at a station, city or outpost BCA knows, it becomes your position (START on the ROUTE screen), and the stop you
+left gets its **YOU LEFT** card as with a `Game.log` location. A reading counts once it has held for 5 seconds. You
+can still change either by hand; the game's next change wins again.
+
+**On a second screen.** The HUD readings go to your second screens only when you turn on **Settings › FLIGHT › SHOW
+TELEMETRY ON SECOND SCREENS** (PC only, off by default), and only to screens connected over HTTPS. Otherwise a
+second screen shows the FLIGHT tab without readings. Your telemetry never leaves your own devices.
 **SHIP / ON FOOT** at the top follows where you are (a change shows after it has held for 2 seconds, so a quick
 seat change does not flicker); press one to pin it. **Settings › FLIGHT › FLIGHT SKIN** picks
 the look, **KEYCAPS** (backlit keys) or **TILES** (flat lit tiles), from any device. While GAME TELEMETRY is on, a
@@ -275,10 +307,10 @@ the jurisdiction, from the game or else from `Game.log`), and twelve cells under
 ARMISTICE (green, status), then NO AIR, RADIATION, TOO HOT, TOO COLD, LOW OXYGEN, HUNGRY, THIRSTY, DRUNK, WANTED and
 DOWNED (amber minor, red major). The game sends the readings; when a cell lights is BCA's own choice (for example
 LOW OXYGEN, HUNGRY and THIRSTY under 25 % minor and under 10 % major, TOO HOT from 38.5 °C), listed in the design
-spec and open to change once 5.0 is out. Some units are assumed until 5.0 can be checked: body temperature in °C,
-gravity in g, and an intoxication level out of 100. WANTED follows the game's crime stat on 5.0 and a CrimeStat increase in
-`Game.log` on today's LIVE build. **DOWNED** stays unavailable until it can be checked on 5.0: the game reports
-going down but nothing says when you are back up. As everywhere on the HUD, a reading the game did not send shows
+spec and open to change. Sobriety follows the game's intoxication level (sober, mild, intoxicated, overdosed);
+DRUNK lights from "intoxicated". Some units are still assumed: body temperature in °C and gravity in g. WANTED
+follows the game's crime stat. **DOWNED** stays unavailable: the game reports going down but nothing says when you
+are back up. As everywhere on the HUD, a reading the game did not send shows
 `—` and its cell stays unlit. The twenty **EMOTES** (greetings, signals, reactions, fun) send like the ship's
 buttons: only with **ALLOW BCA TO SEND ACTIONS TO THE GAME** on, only those the game lists, pending until the game
 answers, in the action log, with the same sounds.
@@ -288,7 +320,7 @@ and a blue band from there to boost; in NAV it runs to the ship's top speed. The
 shipped with BCA (`data/reference/ship-speeds.json`), generated from the
 [Star Citizen Wiki API](https://api.star-citizen.wiki) (credit: api.star-citizen.wiki); BCA never calls the API
 while it runs. A ship the table does not know, by its exact game class name, gets no scale: the dial shows the
-number and `M/S` only. When the game does not report the master mode (today's LIVE build), the dial reads it from the
+number and `M/S` only. When the game does not report the master mode, the dial reads it from the
 QDRV warning lamp: off means SCM, lit in any way means NAV (a community finding: NAV switches the quantum drive's lamp
 on). Without the warnings it infers the mode from the speed: NAV once the speed has stayed above the boosted speed
 for a second, SCM once it has stayed below the SCM speed for two. The NAV / SCM key still shows only what the game
@@ -393,7 +425,13 @@ the overlay and on every other device.
   on this PC. It is off by default, connects only to `127.0.0.1` and sends nothing to the internet. It reads the
   telemetry stream and, once per connection, the list of actions the game accepts. It sends an action to the game
   only when you press its key, and only while **ALLOW BCA TO SEND ACTIONS TO THE GAME** is on (PC only, off by
-  default); EJECT and EXIT need a 2-second hold on the PC, and self-destruct is never sent.
+  default); EJECT and EXIT need a 2-second hold on the PC, and self-destruct is never sent. A reading changing on
+  screen never sends an action.
+- **What BCA does with your telemetry.** It shows it to you, on this PC, in the overlay and, only if you turn on
+  **SHOW TELEMETRY ON SECOND SCREENS**, on your own second screens over HTTPS. It keeps no history of it on disk (the
+  developer recorder runs only when started by hand with `BCA_FLIGHT_RECORD`, and leaves your aUEC balance out), never
+  sends it to the internet, never to an AI provider, never to other players, and never combines it with anyone
+  else's. The telemetry passphrase is read from your game profile or stored encrypted on the PC, and never leaves it.
 - **What goes over the internet**, and only this:
   - **AI reads**, only if you chose CLAUDE or OPENAI and set a key: the scanned area of the screen goes to that
     provider with your key. With **OCR ONLY**, scans never leave the PC.
@@ -407,6 +445,10 @@ the overlay and on every other device.
 - **The game.** BCA reads `Game.log` and, when you ask it to, takes a picture of the calibrated screen area. It
   never writes to game files, injects anything or reads game memory; the only things it sends to the game are the
   actions you press, through the game's own local service, with the setting above on.
+- **Support and privacy questions.** Open an issue in this repository's
+  [issue tracker](https://github.com/thilafa/BCA/issues). Don't post your telemetry passphrase, API keys or other
+  private details in an issue. BCA keeps nothing about you outside your PC, so there is nothing for us to export or
+  delete: uninstalling BCA and deleting `%APPDATA%\BCA` removes everything it stored.
 
 ## FAQ and troubleshooting
 
@@ -500,13 +542,17 @@ checkout's `node_modules` through it. `npm run setup:worktree -- --check` report
 - [Star Citizen Wiki API](https://api.star-citizen.wiki) (api.star-citizen.wiki): the per-ship speeds that scale the
   HUD's speed dial.
 - PaddleOCR models (Apache 2.0) for local OCR, and Lucide for the elevator icon.
+- [Star Citizen SDK](https://github.com/cig-oss/starcitizen-sdk) (Cloud Imperium Games, Star Citizen Developer Terms
+  and Licence): the telemetry schema in `src/core/telemetry/proto/`, used unchanged.
 
 Full notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), also shown in BCA under
 **Settings › About › THIRD-PARTY NOTICES**.
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE), except the telemetry schema files in `src/core/telemetry/proto/`, which are Cloud Imperium Games'
+and come under the Star Citizen Developer Terms and Licence ([its text](src/core/telemetry/proto/LICENSE)). BCA is
+free, with no ads, paid features or donations.
 
-BCA is an unofficial Star Citizen community tool, not endorsed by or affiliated with Cloud Imperium Games or
-Roberts Space Industries.
+BCA is an unofficial Star Citizen community tool, independent of and not endorsed, supported by or affiliated with
+Cloud Imperium Games or Roberts Space Industries. Star Citizen is a trademark of Cloud Imperium Games.

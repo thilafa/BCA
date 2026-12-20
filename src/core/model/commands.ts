@@ -157,7 +157,8 @@ export type Command =
   | { type: 'box.release'; origin: 'user'; boxIds: string[] }
   | { type: 'cargo.setAboard'; origin: 'user'; objectiveId: string; scu: number }
   | { type: 'cargo.setDelivered'; origin: 'user'; objectiveId: string; scu: number }
-  | { type: 'ship.select'; origin: 'user'; name: string | null }
+  /** `log`: the game's telemetry put the owner in this ship's pilot seat */
+  | { type: 'ship.select'; origin: Origin; name: string | null }
   | { type: 'parse.warning'; origin: 'log'; line: string; at: string }
   /**
    * DISMISS on the LOG WARNINGS chip: clears them and stamps `parseWarningsDismissedAt` with the store's clock,

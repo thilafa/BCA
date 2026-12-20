@@ -3,7 +3,7 @@ import net from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RPC } from '@core/telemetry/schema'
 import { MAX_MESSAGE_BYTES, openGrpcStream, type GrpcEnd } from '../../src/main/telemetry/grpcStream'
-import { startFakeGame } from '../../scripts/fake-game-server.mjs'
+import { FAKE_PASSPHRASE, startFakeGame } from '../../scripts/fake-game-server.mjs'
 import { encodeFrame, FLYING } from '../builders/telemetry'
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -77,7 +77,7 @@ async function silentServer(): Promise<{ port: number; accepted: () => number; c
   return { port: (tcp.address() as net.AddressInfo).port, accepted: () => accepted, closed: () => closed }
 }
 
-function open(port: number, opts?: { connectTimeoutMs?: number }): { messages: number[][]; ends: GrpcEnd[]; close(): void } {
+function open(port: number, opts?: { connectTimeoutMs?: number; authorization?: string | null }): { messages: number[][]; ends: GrpcEnd[]; close(): void } {
   const messages: number[][] = []
   const ends: GrpcEnd[] = []
   const stream = openGrpcStream(port, RPC.stream, { onMessage: (b) => messages.push([...b]), onEnd: (e) => ends.push(e) }, opts)
@@ -90,7 +90,7 @@ describe('openGrpcStream', () => {
     const game = await startFakeGame()
     cleanups.push(() => game.stop())
     const got: Uint8Array[] = []
-    const stream = openGrpcStream(game.port, RPC.stream, { onMessage: (b) => got.push(Uint8Array.from(b)), onEnd() {} })
+    const stream = openGrpcStream(game.port, RPC.stream, { onMessage: (b) => got.push(Uint8Array.from(b)), onEnd() {} }, { authorization: 'Bearer ' + FAKE_PASSPHRASE })
     cleanups.push(() => stream.close())
     await until(() => game.streams === 1)
     game.push(FLYING)
@@ -102,11 +102,23 @@ describe('openGrpcStream', () => {
   it('reports a clean end when the game ends the stream', async () => {
     const game = await startFakeGame()
     cleanups.push(() => game.stop())
-    const r = open(game.port)
+    const r = open(game.port, { authorization: 'Bearer ' + FAKE_PASSPHRASE })
     await until(() => game.streams === 1)
     game.endStreams()
     await until(() => r.ends.length === 1)
     expect(r.ends).toEqual([{ kind: 'ended' }])
+  })
+
+  it('sends the passphrase as authorization metadata, and ends with UNAUTHENTICATED when the game refuses it', async () => {
+    const game = await startFakeGame()
+    cleanups.push(() => game.stop())
+    const r = open(game.port, { authorization: 'Bearer wrong' })
+    await until(() => r.ends.length === 1)
+    expect(r.ends).toEqual([{ kind: 'status', grpcStatus: 16 }])
+    expect(game.authorizations).toEqual(['Bearer wrong'])
+    const none = open(game.port)
+    await until(() => none.ends.length === 1)
+    expect(game.authorizations).toEqual(['Bearer wrong', null])
   })
 
   it('reassembles a message split across chunks and splits two messages sent in one chunk', async () => {

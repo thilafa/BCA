@@ -1,10 +1,19 @@
 import protobuf from 'protobufjs'
-import source from './sc_telemetry.proto?raw'
+import types from './proto/sc/game/telemetry/v1/types.proto?raw'
+import api from './proto/sc/game/telemetry/v1/api.proto?raw'
 
 const PACKAGE = 'sc.game.telemetry.v1'
 
-/** Builds the vendored schema covers: LIVE 4.10.3 (extracted by BCA) and PTU 5.0 (MIT reconstruction). */
-export const SCHEMA_BUILDS = ['4.10.201.48085', '5.0.203.46557'] as const
+/**
+ * Where the vendored schema comes from: CIG's Star Citizen SDK, copied unchanged with its licence
+ * (src/core/telemetry/proto/README.md). Each SDK release matches one game version; update the copy from the SDK release
+ * that matches the game (docs/RELEASING.md).
+ */
+export const SCHEMA_SOURCE = {
+  sdk: 'cig-oss/starcitizen-sdk@6142464dc436238ea2b69ba714de5605272742ea',
+  game: 'Star Citizen Alpha 5.0.0',
+  package: PACKAGE
+} as const
 
 /** gRPC method paths of the game's telemetry service. */
 export const RPC = {
@@ -15,9 +24,15 @@ export const RPC = {
 
 let root: protobuf.Root | undefined
 
-/** The vendored schema, parsed once. Field names keep their snake_case spelling. */
+/** The vendored schema (types.proto, then api.proto, which imports it), parsed once. Field names keep their snake_case spelling. */
 export function telemetryRoot(): protobuf.Root {
-  root ??= protobuf.parse(source, { keepCase: true }).root
+  if (!root) {
+    const next = new protobuf.Root()
+    protobuf.parse(types, next, { keepCase: true })
+    protobuf.parse(api, next, { keepCase: true })
+    next.resolveAll()
+    root = next
+  }
   return root
 }
 

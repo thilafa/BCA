@@ -24,6 +24,8 @@ const fullActor = (over: Partial<ActorView> = {}): ActorView => ({
   crimeStat: 0,
   outside: { temperature: 22.2, radiation: 0, breathable: true, gravity: 0.98, pressure: 1.01 },
   jurisdiction: 'Hurston Dynamics',
+  place: null,
+  crewRole: null,
   armistice: true,
   ...over
 })
@@ -33,7 +35,7 @@ const ALL_ON: FlightActions = { allowed: true, available: [...CONTROL_IDS], pend
 function setup(frame: HudFrame | null, { actions = ALL_ON, log = initialLogFlight() }: { actions?: FlightActions; log?: LogFlightState } = {}) {
   const flightAction = vi.fn().mockResolvedValue({ ok: true })
   const telemetry = fakeTelemetry(frame)
-  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, log, speeds: null, actions }
+  const flight = { telemetry: { state: 'connected' as const, port: 2942, build: null, changed: [], error: null }, passphrase: { source: 'profile' as const, profileMiss: null, unreadable: false }, log, speeds: null, actions }
   vi.mocked(useBca).mockReturnValue(bcaApi({ telemetry, flight, flightAction }))
   return { flightAction, telemetry }
 }

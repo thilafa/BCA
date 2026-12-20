@@ -41,8 +41,10 @@ import { createFlightSpeeds } from './telemetry/flightSpeeds'
 import { createActionGate } from './telemetry/actionGate'
 import { createActionWiring } from './telemetry/actionWiring'
 import { listTriggerableActions, triggerGameAction } from './telemetry/gameActions'
+import { channelRootOf, createPassphraseSource } from './telemetry/passphrase'
+import { createGameFacts } from '../core/telemetry/gameFacts'
 import type { FlightSound } from '../shared/protocol'
-import type { FlightView, HudFrame, LogFlightState } from '../shared/telemetry'
+import type { FlightView, HudFrame, LogFlightState, TelemetryFrame } from '../shared/telemetry'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
 import { createDeviceStore } from './deviceStore'
@@ -252,15 +254,19 @@ async function main(): Promise<void> {
   const flightSound = (sound: FlightSound): void => {
     if (controller.settings.flight.sounds) server?.flightSound(sound)
   }
+  // the telemetry passphrase (Star Citizen SDK): the one the owner pasted, else the game profile's under the channel
+  // folder of the Game.log BCA reads; read again before each connection attempt, so a Regenerate is picked up
+  let currentLogPath: string | null = null
+  const passphrase = createPassphraseSource({ manual: () => secrets.get('telemetry'), channelRoot: () => channelRootOf(currentLogPath) })
   // the owner's presses to the game (spec §5.6): only through the gate, only to the port the stream is live on
   const actions = createActionGate({
     trigger: (action, holdMs) => {
       const port = telemetry.status.port
-      return port === null ? Promise.resolve('NO PORT') : triggerGameAction(port, action, holdMs)
+      return port === null ? Promise.resolve('NO PORT') : triggerGameAction(port, passphrase.current(), action, holdMs)
     },
     listActions: () => {
       const port = telemetry.status.port
-      return port === null ? Promise.resolve(null) : listTriggerableActions(port)
+      return port === null ? Promise.resolve(null) : listTriggerableActions(port, passphrase.current())
     },
     now: () => Date.now(),
     setTimer: (fn, ms) => setTimeout(fn, ms),
@@ -273,8 +279,25 @@ async function main(): Promise<void> {
     onWarning: () => flightSound('warning'),
     onError: logError('asking the game for its actions failed')
   })
+  // what the owner would otherwise enter by hand: the cargo ship they pilot and the place they are at, once each holds
+  const facts = createGameFacts(ref)
+  const gameFacts = (frame: TelemetryFrame): void => {
+    try {
+      const { ship, place } = facts.frame(frame, Date.now())
+      // switching ship clears the hold's placements: only when nothing is placed on the ship BCA has now
+      const state = store.state
+      if (ship !== null && ship !== state.shipName && (state.shipName === null || Object.keys(state.boxPlacements).length === 0)) {
+        store.dispatchSettled([{ type: 'ship.select', origin: 'log', name: ship }])
+      }
+      if (place !== null) pipeline?.gameLocation(place, new Date().toISOString())
+    } catch (e) {
+      logError('taking the ship or place from the telemetry failed')(e)
+    }
+  }
   const telemetry = createTelemetryReader({
+    passphrase: () => passphrase.current(),
     onFrame: (frame) => {
+      gameFacts(frame)
       live.frame(frame)
       const shown = live.current()
       actionWiring.frame(shown)
@@ -282,6 +305,7 @@ async function main(): Promise<void> {
       server?.telemetryFrame()
     },
     onStatus: (status) => {
+      if (status.state !== 'connected' && status.state !== 'schema-mismatch') facts.reset()
       live.status(status.state)
       actionWiring.status(status.state)
       speedsChanged() // a dropped stream loses the telemetry ship: the log's ship, or none, goes with the status
@@ -297,7 +321,13 @@ async function main(): Promise<void> {
   // frame, status change and log update, and broadcast only when the ship is another: never per frame
   const speeds = createFlightSpeeds(ref.shipSpeeds)
   const speedsChanged = (): boolean => speeds.update(live.current()?.ship?.className ?? null, logFlight.shipClass)
-  const flightView = (): FlightView => ({ telemetry: telemetry.status, log: logFlight, speeds: speeds.current(), actions: actions.view(controller.settings.flight.allowActions) })
+  const flightView = (): FlightView => ({
+    telemetry: telemetry.status,
+    passphrase: { ...passphrase.view(), unreadable: secrets.unreadable('telemetry') },
+    log: logFlight,
+    speeds: speeds.current(),
+    actions: actions.view(controller.settings.flight.allowActions)
+  })
   const hudFrame = (): HudFrame | null => live.current()
 
   const controller = createSettingsController(initialSettings, {
@@ -335,9 +365,20 @@ async function main(): Promise<void> {
         logError('switching the telemetry reader failed')(e)
       }
       server?.flightChanged()
+      server?.telemetryFrame() // second screens get the readings, or null, as SHOW TELEMETRY ON SECOND SCREENS now says
     },
     setKey: (provider, key) => secrets.set(provider, key),
     clearKey: (provider) => secrets.clear(provider),
+    setPassphrase: async (text) => {
+      await secrets.set('telemetry', text)
+      telemetry.passphraseChanged()
+      server?.flightChanged()
+    },
+    clearPassphrase: async () => {
+      await secrets.clear('telemetry')
+      telemetry.passphraseChanged()
+      server?.flightChanged()
+    },
     broadcastStatus: () => server?.broadcastStatus()
   })
 
@@ -411,6 +452,8 @@ async function main(): Promise<void> {
     telemetry.setBuild(null) // the previous log's game build is not this log's
     const { logPath, channel } = controller.settings
     const path = logPath ?? installs.find((i) => i.channel === channel)?.logPath ?? null
+    currentLogPath = path
+    telemetry.passphraseChanged() // another channel folder may hold the passphrase
     pipeline = startLogPipeline({
       store,
       path,

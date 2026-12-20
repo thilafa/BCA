@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { join } from 'node:path'
+import { win32 } from 'node:path'
 import { encodeCommand } from './scripts'
 
 /**
@@ -10,7 +10,7 @@ import { encodeCommand } from './scripts'
 export type RunPowerShell = (script: string, opts: { timeoutMs: number; elevated?: boolean }) => Promise<{ code: number; stdout: string }>
 
 /** Windows PowerShell 5.1 by its full path, so no other powershell.exe on PATH is picked up. */
-const POWERSHELL = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+const POWERSHELL = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 
 /**
  * The non-elevated outer script of an elevated run: starts PowerShell again with `RunAs` (the UAC prompt), waits for it

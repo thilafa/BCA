@@ -22,8 +22,17 @@ export interface GrpcStreamHandlers {
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 2_000
 
+/** The request headers of a call; `authorization` (the passphrase, `Bearer …`) is sent only when there is one. */
+export function requestHeaders(path: string, authorization: string | null): http2.OutgoingHttpHeaders {
+  const headers: http2.OutgoingHttpHeaders = { ':method': 'POST', ':path': path, 'content-type': 'application/grpc', te: 'trailers' }
+  if (authorization === null) return headers
+  // never indexed by HPACK, so the passphrase does not linger in the connection's header table
+  return Object.assign(headers, { authorization, [http2.sensitiveHeaders]: ['authorization'] })
+}
+
 /**
- * One server-streaming gRPC call to 127.0.0.1:<port> with an empty request, over cleartext HTTP/2 (prior knowledge).
+ * One server-streaming gRPC call to 127.0.0.1:<port> with an empty request, over cleartext HTTP/2 (prior knowledge),
+ * carrying the passphrase when there is one.
  * The connect timeout only runs until the response headers arrive; an open stream has no deadline.
  * close() destroys the session and its socket: nothing reconnects, and no handler is called afterwards.
  */
@@ -31,7 +40,7 @@ export function openGrpcStream(
   port: number,
   path: string,
   handlers: GrpcStreamHandlers,
-  opts: { connectTimeoutMs?: number } = {}
+  opts: { connectTimeoutMs?: number; authorization?: string | null } = {}
 ): { close(): void } {
   let over = false
   let gotHeaders = false
@@ -62,7 +71,7 @@ export function openGrpcStream(
   session.on('error', endOnError)
   session.on('close', () => end({ kind: gotHeaders ? 'ended' : 'refused' }))
 
-  const req = session.request({ ':method': 'POST', ':path': path, 'content-type': 'application/grpc', te: 'trailers' })
+  const req = session.request(requestHeaders(path, opts.authorization ?? null))
   req.on('error', endOnError)
   req.end(frameMessage(new Uint8Array(0)))
 

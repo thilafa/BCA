@@ -1,10 +1,14 @@
 // A small gRPC server that behaves like Star Citizen's local telemetry service, for tests and development.
 //
-//   npm run fake:game                       listens on 127.0.0.1:2942, streams a slowly changing 5.0-shaped flying frame every 50 ms
-//   npm run fake:game -- --live             serves a LIVE 4.10-shaped frame and answers UNIMPLEMENTED for the action RPCs
+//   npm run fake:game                       listens on 127.0.0.1:2942, streams a slowly changing flying frame every 50 ms
+//   npm run fake:game -- --passphrase <p>   the passphrase it takes (default FAKE_PASSPHRASE); paste it in Settings › FLIGHT
 //   npm run fake:game -- --replay <file>    plays a recorder file in a loop: one JSON object per line, {"t": <ms since the first frame>, "b": "<base64 of the stream message>"}
 //
-// The schema is read from src/core/telemetry/sc_telemetry.proto with fs (this file is plain Node, never bundled).
+// Like the game (Star Citizen SDK, docs/telemetry-service.md), every call must carry `authorization: Bearer <passphrase>`:
+// a missing or wrong one is UNAUTHENTICATED, a burst of wrong ones is RESOURCE_EXHAUSTED for a second, and a game with no
+// passphrase (`passphrase: null`) answers UNAVAILABLE. `regenerate` closes open streams with UNAUTHENTICATED.
+//
+// The schema is read from src/core/telemetry/proto with fs (this file is plain Node, never bundled).
 import * as grpc from '@grpc/grpc-js'
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -12,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import protobuf from 'protobufjs'
 
 const SELF = fileURLToPath(import.meta.url)
-const PROTO = join(dirname(SELF), '..', 'src', 'core', 'telemetry', 'sc_telemetry.proto')
+const PROTO = join(dirname(SELF), '..', 'src', 'core', 'telemetry', 'proto', 'sc', 'game', 'telemetry', 'v1')
 const PACKAGE = 'sc.game.telemetry.v1'
 const SERVICE = `${PACKAGE}.GameTelemetryService`
 const DEFAULT_PORT = 2942
@@ -20,8 +24,17 @@ const FRAME_INTERVAL_MS = 50
 const STOP_GRACE_MS = 1000
 const STATUS_OK = 1
 const STATUS_UNKNOWN_ACTION = 2
+/** the passphrase a fake game takes unless told otherwise */
+export const FAKE_PASSPHRASE = 'fake-game-passphrase'
+/** wrong passphrases within BURST_WINDOW_MS that lock every call out for LOCKOUT_MS */
+const BURST_WRONG = 3
+const BURST_WINDOW_MS = 1000
+const LOCKOUT_MS = 1000
 
-const root = protobuf.parse(readFileSync(PROTO, 'utf8'), { keepCase: true }).root
+const root = new protobuf.Root()
+protobuf.parse(readFileSync(join(PROTO, 'types.proto'), 'utf8'), root, { keepCase: true })
+protobuf.parse(readFileSync(join(PROTO, 'api.proto'), 'utf8'), root, { keepCase: true })
+root.resolveAll()
 const type = (name) => root.lookupType(`${PACKAGE}.${name}`)
 const frameType = type('TelemetryStreamResponse')
 
@@ -56,19 +69,44 @@ const streamDef = method('TelemetryStream', null, null, true)
 const triggerDef = method('TriggerGameAction', type('TriggerGameActionRequest'), type('TriggerGameActionResponse'), false)
 const listDef = method('ListTriggerableActions', type('ListTriggerableActionsRequest'), type('ListTriggerableActionsResponse'), false)
 
-/** Starts a fake game on 127.0.0.1 (port 0 picks a free one). */
+/**
+ * Starts a fake game on 127.0.0.1 (port 0 picks a free one). `passphrase` defaults to FAKE_PASSPHRASE; null is a game
+ * that has none yet. `noActionRpcs` leaves the action RPCs out, so they answer UNIMPLEMENTED.
+ */
 export function startFakeGame(opts = {}) {
   const actions = opts.actions ?? DEFAULT_ACTIONS
   const listed = new Set(actions.map((a) => a.action_name))
   const replies = new Map()
   const triggered = []
   const calls = new Set()
+  const authorizations = []
   const server = new grpc.Server()
+  let passphrase = opts.passphrase === undefined ? FAKE_PASSPHRASE : opts.passphrase
+  let wrong = []
+  let lockedUntil = 0
+
+  /** the gRPC error for a call's metadata, or null when it may go on */
+  const refusal = (metadata) => {
+    const sent = metadata.get('authorization')[0]
+    authorizations.push(sent === undefined ? null : String(sent))
+    const now = Date.now()
+    if (now < lockedUntil) return { code: grpc.status.RESOURCE_EXHAUSTED, details: 'too many wrong passphrases' }
+    if (passphrase === null) return { code: grpc.status.UNAVAILABLE, details: 'no passphrase yet' }
+    if (sent === `Bearer ${passphrase}`) return null
+    wrong = [...wrong.filter((t) => now - t < BURST_WINDOW_MS), now]
+    if (wrong.length >= BURST_WRONG) {
+      wrong = []
+      lockedUntil = now + LOCKOUT_MS
+    }
+    return { code: grpc.status.UNAUTHENTICATED, details: 'wrong or missing passphrase' }
+  }
 
   server.addService(
     { TelemetryStream: streamDef },
     {
       TelemetryStream: (call) => {
+        const refused = refusal(call.metadata)
+        if (refused) return void call.emit('error', refused)
         calls.add(call)
         const forget = () => calls.delete(call)
         call.on('cancelled', forget)
@@ -78,17 +116,23 @@ export function startFakeGame(opts = {}) {
     }
   )
 
-  // LIVE 4.10 has no action RPCs: leaving them unregistered makes the server answer UNIMPLEMENTED.
-  if (!opts.live410) {
+  // leaving the action RPCs unregistered makes the server answer UNIMPLEMENTED
+  if (!opts.noActionRpcs) {
     server.addService(
       { TriggerGameAction: triggerDef, ListTriggerableActions: listDef },
       {
         TriggerGameAction: (call, callback) => {
+          const refused = refusal(call.metadata)
+          if (refused) return callback(refused)
           const action = call.request.action_name ?? ''
           triggered.push({ action, holdMs: call.request.hold_ms ?? null })
           callback(null, { status: replies.get(action) ?? (listed.has(action) ? STATUS_OK : STATUS_UNKNOWN_ACTION) })
         },
-        ListTriggerableActions: (_call, callback) => callback(null, { actions })
+        ListTriggerableActions: (call, callback) => {
+          const refused = refusal(call.metadata)
+          if (refused) return callback(refused)
+          callback(null, { actions })
+        }
       }
     )
   }
@@ -110,6 +154,14 @@ export function startFakeGame(opts = {}) {
           return calls.size
         },
         triggered,
+        /** the authorization metadata of every call, in order (null when a call sent none) */
+        authorizations,
+        /** a new passphrase, as Regenerate in the game: open streams end with UNAUTHENTICATED */
+        regenerate: (next) => {
+          passphrase = next
+          for (const call of [...calls]) call.emit('error', { code: grpc.status.UNAUTHENTICATED, details: 'passphrase regenerated' })
+          calls.clear()
+        },
         push: (frame) => send(encode(frameType, frame)),
         pushRaw: send,
         endStreams,
@@ -151,8 +203,8 @@ const SHIP = {
   power: { powerplants: true, engines: true, weapons: false, shield_generators: true }
 }
 
-/** A flying frame whose speed and heading drift with `seconds`; `live` leaves out what 4.10 does not report. */
-function demoFrame(seconds, live) {
+/** A flying frame whose speed and heading drift with `seconds`. */
+function demoFrame(seconds) {
   const state = {
     ...SHIP,
     flight: {
@@ -176,14 +228,12 @@ function demoFrame(seconds, live) {
       }
     }
   }
-  if (!live) {
-    Object.assign(state, {
-      shields: { level: 0.8, faces: [1, 0.86, 1, 0.41] },
-      health: 0.87,
-      master_mode: { mode: 'VEHICLE_MASTER_MODE_SCM', spooled: true },
-      quantum_travel: { state: 'QUANTUM_TRAVEL_STATE_IDLE', spool_ratio: 0, calibration_ratio: 0, destination: { id: 'everus', display_name: 'Everus Harbor' } }
-    })
-  }
+  Object.assign(state, {
+    shields: { level: 0.8, faces: [1, 0.86, 1, 0.41] },
+    health: 0.87,
+    master_mode: { mode: 'VEHICLE_MASTER_MODE_SCM', spooled: true },
+    quantum_travel: { state: 'QUANTUM_TRAVEL_STATE_IDLE', spool_ratio: 0, calibration_ratio: 0, destination: { id: 'everus', display_name: 'Everus Harbor' } }
+  })
   return { vehicle: { state } }
 }
 
@@ -202,15 +252,18 @@ export function readReplay(text) {
 }
 
 async function main(argv) {
-  const live = argv.includes('--live')
+  const passAt = argv.indexOf('--passphrase')
+  const passphrase = passAt >= 0 ? argv[passAt + 1] : FAKE_PASSPHRASE
+  if (passAt >= 0 && !passphrase) throw new Error('--passphrase needs a value')
   const replayAt = argv.indexOf('--replay')
   const replayFile = replayAt >= 0 ? argv[replayAt + 1] : undefined
   if (replayAt >= 0 && !replayFile) throw new Error('--replay needs a file')
   const replay = replayFile ? readReplay(readFileSync(replayFile, 'utf8')) : null
   if (replay && replay.length === 0) throw new Error(`no frames in ${replayFile}`)
 
-  const game = await startFakeGame({ port: DEFAULT_PORT, live410: live })
+  const game = await startFakeGame({ port: DEFAULT_PORT, passphrase })
   console.log(`Local services server is running on 127.0.0.1:${game.port}`)
+  console.log(`Telemetry passphrase: ${passphrase} (paste it in BCA under Settings › FLIGHT)`)
 
   let timer
   if (replay) {
@@ -223,7 +276,7 @@ async function main(argv) {
     play(0)
   } else {
     const started = Date.now()
-    timer = setInterval(() => game.push(demoFrame((Date.now() - started) / 1000, live)), FRAME_INTERVAL_MS)
+    timer = setInterval(() => game.push(demoFrame((Date.now() - started) / 1000)), FRAME_INTERVAL_MS)
   }
   process.on('SIGINT', () => {
     clearTimeout(timer)

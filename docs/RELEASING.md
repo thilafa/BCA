@@ -5,6 +5,14 @@ Release of `thilafa/BCA`. A release is made by pushing a version tag; the workfl
 
 ## Steps
 
+0. Check the telemetry schema still matches the game. Each [Star Citizen SDK](https://github.com/cig-oss/starcitizen-sdk)
+   release matches one game version (`SDK_VERSION.md`). If the game patch you release for has a newer SDK release,
+   copy its `crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/*.proto` and `LICENSE` over
+   `src/core/telemetry/proto/`, update the commit and game version in `src/core/telemetry/proto/README.md`,
+   `SCHEMA_SOURCE` (`src/core/telemetry/schema.ts`) and `THIRD_PARTY_NOTICES.md`, and run the tests. A new package
+   version (`sc.game.telemetry.v2`) breaks clients and needs code changes. The release notes say which game version
+   the release was checked against, that BCA is unofficial and independent of RSI and Cloud Imperium Games, what the
+   telemetry feature does with the player's data (README § Privacy and security) and where to ask for support.
 1. Set the new version in `package.json` (and `package-lock.json`), for example `npm version 0.2.0 --no-git-tag-version`.
 2. Commit it and merge to the branch you release from.
 3. Tag that commit and push the tag:

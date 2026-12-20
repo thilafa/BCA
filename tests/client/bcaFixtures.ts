@@ -29,7 +29,7 @@ const loc = (id: string, name: string, hasElevator = true): Location => ({
 
 /** The overlay section of PublicSettings as a fresh install has it (src/main/settings.ts DEFAULT_OVERLAY). */
 /** the FLIGHT settings of a PublicSettings: game telemetry and actions off, keycaps skin, sounds on */
-export const FLIGHT_SETTINGS = { telemetry: false, allowActions: false, skin: 'keycaps' as const, sounds: true }
+export const FLIGHT_SETTINGS = { telemetry: false, allowActions: false, lanTelemetry: false, skin: 'keycaps' as const, sounds: true }
 
 /** the actions part of a FlightView with actions off */
 export const NO_FLIGHT_ACTIONS = { allowed: false, available: [], pending: [] }

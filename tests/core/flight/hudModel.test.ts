@@ -33,7 +33,7 @@ function actor(over: Partial<ActorView> = {}): ActorView {
     locomotion: 'seated', health: null, oxygen: null, hunger: null, thirst: null, bodyTemperature: null,
     heartRate: null, intoxication: null, wallet: null, crimeStat: null,
     outside: { temperature: null, radiation: null, breathable: null, gravity: null, pressure: null },
-    jurisdiction: null, armistice: null, ...over
+    jurisdiction: null, place: null, crewRole: null, armistice: null, ...over
   }
 }
 

@@ -143,13 +143,21 @@ function Strip({
   onContext: (c: FlightContext) => void
   inset: number
 }): React.JSX.Element {
-  const { plan, locations, flight, settings } = useBca()
+  const { plan, locations, flight, settings, local } = useBca()
   const next = plan?.nextStop ?? null
   const nextName = next ? (locations.find((l) => l.id === next.locationId)?.name ?? next.locationId) : null
   const shipName = useTelemetrySelector((f) => f?.ship?.name ?? null)
   // the ship's name from the game, else the class Game.log saw (D6)
   const ship = shipName ?? flight?.log.shipClass ?? null
-  const state = settings?.flight.telemetry && flight && flight.telemetry.state !== 'connected' ? telemetryStateText(flight.telemetry) : null
+  // a second screen gets the readings only when the owner shares them, and only over HTTPS (server.ts hudAllowed)
+  const notShared = !local && settings?.flight.telemetry === true && (!settings.flight.lanTelemetry || window.location.protocol !== 'https:')
+  const state = notShared
+    ? settings.flight.lanTelemetry
+      ? 'TELEMETRY NEEDS HTTPS ON THIS SCREEN'
+      : 'TELEMETRY NOT SHARED WITH SECOND SCREENS · SETTINGS › FLIGHT ON THE PC'
+    : settings?.flight.telemetry && flight && flight.telemetry.state !== 'connected'
+      ? telemetryStateText(flight.telemetry)
+      : null
   return (
     <ViewStrip navKey={navKey} label={viewLabel('hud', context)} style={{ marginLeft: inset, marginRight: inset }} stripClassName="strip">
       <span>NEXT STOP</span>

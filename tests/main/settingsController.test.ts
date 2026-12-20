@@ -17,6 +17,8 @@ function setup(over: Partial<MockDeps> = {}) {
     flightChanged: vi.fn<SettingsControllerDeps['flightChanged']>(),
     setKey: vi.fn<SettingsControllerDeps['setKey']>(async () => {}),
     clearKey: vi.fn<SettingsControllerDeps['clearKey']>(async () => {}),
+    setPassphrase: vi.fn<SettingsControllerDeps['setPassphrase']>(async () => {}),
+    clearPassphrase: vi.fn<SettingsControllerDeps['clearPassphrase']>(async () => {}),
     broadcastStatus: vi.fn<() => void>(),
     ...over
   }
@@ -193,6 +195,16 @@ describe('settings controller', () => {
     await expect(controller.apply({ reader } as SettingsPatch)).rejects.toThrow('reader')
     expect(controller.settings).toBe(initial)
     expect(deps.save).not.toHaveBeenCalled()
+  })
+
+  it('setPassphrase and clearPassphrase go to the secret store, never into the saved settings', async () => {
+    const { deps, controller } = setup()
+    await controller.apply({ setPassphrase: 'game-pass' })
+    expect(deps.setPassphrase).toHaveBeenCalledWith('game-pass')
+    await controller.apply({ clearPassphrase: true })
+    expect(deps.clearPassphrase).toHaveBeenCalledOnce()
+    expect(deps.save).not.toHaveBeenCalled()
+    expect(JSON.stringify(controller.settings)).not.toContain('game-pass')
   })
 
   it('setKey and clearKey go to the secret store, never into the saved settings', async () => {

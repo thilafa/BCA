@@ -17,7 +17,7 @@ import { InlineError, useAction } from '../components/useAction'
 import { Tip } from '../help/Tip'
 import type { HelpId } from '../help/helpText'
 import type { SettingsSection } from '../guide/guideModel'
-import type { ActionLogEntry, FlightSkin, LogFlightState } from '@shared/telemetry'
+import type { ActionLogEntry, FlightSkin, LogFlightState, PassphraseView } from '@shared/telemetry'
 import { telemetryStateText } from '../flight/statusText'
 import { readLocalSound, writeLocalSound } from '../flight/sound'
 
@@ -863,11 +863,13 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
   const { updateSettings, local, flight } = useBca()
   const telemetry = useAction()
   const allow = useAction()
+  const lan = useAction()
   const skin = useAction()
   const sounds = useAction()
   const [localSound, setLocalSound] = useState(readLocalSound)
   const on = settings.flight.telemetry
   const allowOn = settings.flight.allowActions
+  const lanOn = settings.flight.lanTelemetry
   const soundsOn = settings.flight.sounds
   return (
     <section className="panel settings-section" aria-label="FLIGHT">
@@ -887,6 +889,7 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
       </Tip>
       <InlineError text={telemetry.error} />
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
+      {flight && <PassphraseRow view={flight.passphrase} />}
       <Tip help="flight.allowActions" button block>
         <button
           type="button"
@@ -899,6 +902,19 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
         </button>
       </Tip>
       <InlineError text={allow.error} />
+      {!local && <p className="label">{CHANGE_ON_PC}</p>}
+      <Tip help="flight.lanTelemetry" button block>
+        <button
+          type="button"
+          className={`touch-target ${lanOn ? 'primary' : ''}`}
+          aria-pressed={lanOn}
+          disabled={!local || lan.busy}
+          onClick={() => void lan.run(() => updateSettings({ flight: { lanTelemetry: !lanOn } }))}
+        >
+          SHOW TELEMETRY ON SECOND SCREENS · {lanOn ? 'ON' : 'OFF'}
+        </button>
+      </Tip>
+      <InlineError text={lan.error} />
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
       <h3 className="label">FLIGHT SKIN</h3>
       <div className="segmented" role="group" aria-label="Flight skin">
@@ -947,6 +963,76 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
       )}
       <ActionLogView />
     </section>
+  )
+}
+
+const PROFILE_MISS_TEXT: Record<NonNullable<PassphraseView['profileMiss']>, string> = {
+  'no-profile': 'NO GAME PROFILE FOUND NEXT TO THE GAME LOG',
+  missing: 'THE GAME PROFILE HAS NO PASSPHRASE: TURN ON GAME TELEMETRY IN THE GAME',
+  invalid: "THE GAME PROFILE'S PASSPHRASE CAN'T BE READ"
+}
+
+/** Where the passphrase comes from, said without the passphrase. */
+export function passphraseText(view: PassphraseView): string {
+  if (view.source === 'manual') return 'SET IN BCA'
+  if (view.source === 'profile') return 'FROM THE GAME PROFILE'
+  return `MISSING · ${view.profileMiss === null ? 'PASTE IT BELOW' : PROFILE_MISS_TEXT[view.profileMiss]}`
+}
+
+/**
+ * The game's telemetry passphrase: where it comes from, and a field to paste one (this PC only, like an API key: sent
+ * once, never kept or shown). CLEAR goes back to the game profile's.
+ */
+function PassphraseRow({ view }: { view: PassphraseView }): React.JSX.Element {
+  const { updateSettings, local } = useBca()
+  const { error, busy, run } = useAction()
+  const [text, setText] = useState('')
+  const trimmed = text.trim()
+  const set = (): Promise<void> =>
+    run(async () => {
+      await updateSettings({ setPassphrase: trimmed })
+      setText('')
+    })
+  return (
+    <div className="key-row">
+      <div className="settings-row">
+        <span className="label">
+          <Tip help="flight.passphrase">
+            <span>TELEMETRY PASSPHRASE</span>
+          </Tip>
+        </span>
+        <span className={`label ${view.source === 'none' ? 'amber' : ''}`}>{passphraseText(view)}</span>
+      </div>
+      {view.unreadable && <p className="label amber">PASSPHRASE CAN'T BE READ ON THIS PC — SET IT AGAIN</p>}
+      {local && (
+        <div className="settings-row">
+          <input
+            className="field-input mono"
+            type="password"
+            autoComplete="new-password"
+            data-lpignore="true"
+            data-1p-ignore="true"
+            aria-label="Telemetry passphrase"
+            placeholder={view.source === 'none' ? 'PASTE THE GAME PASSPHRASE' : 'PASTE ONE TO OVERRIDE'}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <button type="button" className="touch-target" disabled={busy || trimmed === ''} aria-label="SET TELEMETRY PASSPHRASE" onClick={() => void set()}>
+            SET
+          </button>
+          <button
+            type="button"
+            className="touch-target"
+            disabled={busy || (view.source !== 'manual' && !view.unreadable)}
+            aria-label="CLEAR TELEMETRY PASSPHRASE"
+            onClick={() => void run(() => updateSettings({ clearPassphrase: true }))}
+          >
+            CLEAR
+          </button>
+        </div>
+      )}
+      <InlineError text={error} />
+    </div>
   )
 }
 

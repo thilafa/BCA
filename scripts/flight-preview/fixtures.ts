@@ -91,6 +91,8 @@ const seated: ActorView = {
   crimeStat: 0,
   outside: { temperature: -41, radiation: 0, breathable: false, gravity: 0, pressure: 0 },
   jurisdiction: 'Crusader',
+  place: null,
+  crewRole: 'pilot',
   armistice: false
 }
 
@@ -108,6 +110,8 @@ export const ON_FOOT: ActorView = {
   crimeStat: 0,
   outside: { temperature: 22, radiation: 0, breathable: true, gravity: 1, pressure: 1 },
   jurisdiction: 'Hurston Dynamics',
+  place: 'Lorville',
+  crewRole: null,
   armistice: true
 }
 
@@ -220,7 +224,7 @@ function settings(skin: FlightSkin, allowActions: boolean): PublicSettings {
     logConfirm: 'ask',
     guideShown: true,
     overlay: { enabled: false, hotkeys: { edit: 'F6', prev: 'F7', next: 'F8', hide: 'F9' }, bar: { visible: true, x: 0.5, y: 0.012 }, card: { visible: true, x: 0.86, y: 0.55, width: 0.22 }, opacity: 0.4, hologram: true },
-    flight: { telemetry: true, allowActions, skin, sounds: true }
+    flight: { telemetry: true, allowActions, lanTelemetry: false, skin, sounds: true }
   }
 }
 
@@ -268,6 +272,7 @@ export function previewApi(skin: FlightSkin, frame: FrameName, options: FrameOpt
     connections: null,
     flight: {
       telemetry: { ...STATUS[frame], state },
+      passphrase: { source: 'profile', profileMiss: null, unreadable: false },
       log: {
         armistice: null,
         jurisdiction: null,

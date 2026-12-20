@@ -2,10 +2,17 @@ import * as grpc from '@grpc/grpc-js'
 import { describe, expect, it } from 'vitest'
 import { normalise } from '@core/telemetry/normalise'
 import { messageType, RPC } from '@core/telemetry/schema'
-import { startFakeGame } from '../../scripts/fake-game-server.mjs'
+import { FAKE_PASSPHRASE, startFakeGame } from '../../scripts/fake-game-server.mjs'
 import { FLYING } from '../builders/telemetry'
 
 const identity = (b: Uint8Array): Buffer => Buffer.from(b)
+
+/** the metadata the game expects: the fake game's passphrase */
+function auth(passphrase: string | null = FAKE_PASSPHRASE): grpc.Metadata {
+  const md = new grpc.Metadata()
+  if (passphrase !== null) md.set('authorization', `Bearer ${passphrase}`)
+  return md
+}
 
 function client(port: number): grpc.Client {
   return new grpc.Client(`127.0.0.1:${port}`, grpc.credentials.createInsecure())
@@ -13,7 +20,7 @@ function client(port: number): grpc.Client {
 
 /** opens TelemetryStream and hands every raw message to `onFrame` */
 function rawStream(port: number, onFrame: (bytes: Uint8Array) => void): grpc.ClientReadableStream<Buffer> {
-  const call = client(port).makeServerStreamRequest(RPC.stream, identity, identity, Buffer.alloc(0))
+  const call = client(port).makeServerStreamRequest(RPC.stream, identity, identity, Buffer.alloc(0), auth())
   call.on('data', (b: Buffer) => onFrame(b))
   call.on('error', () => undefined)
   return call
@@ -21,7 +28,7 @@ function rawStream(port: number, onFrame: (bytes: Uint8Array) => void): grpc.Cli
 
 function unary(port: number, path: string, request: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    client(port).makeUnaryRequest(path, identity, identity, request, (err, res) => (err ? reject(err) : resolve(res as Buffer)))
+    client(port).makeUnaryRequest(path, identity, identity, request, auth(), (err, res) => (err ? reject(err) : resolve(res as Buffer)))
   })
 }
 
@@ -64,7 +71,7 @@ describe('fake game server', () => {
   })
 
   it('answers UNIMPLEMENTED for actions as LIVE 4.10 does', async () => {
-    const game = await startFakeGame({ live410: true })
+    const game = await startFakeGame({ noActionRpcs: true })
     await expect(trigger(game.port, 'v_lights_on')).rejects.toMatchObject({ code: grpc.status.UNIMPLEMENTED })
     await game.stop()
   })

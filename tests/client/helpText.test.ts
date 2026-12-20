@@ -32,15 +32,13 @@ describe('HELP catalog', () => {
     })
   })
 
-  it('says how to enable the game telemetry on each build (community findings, T8)', () => {
+  it('says how to enable the game telemetry in the game options (Star Citizen SDK)', () => {
     const body = HELP['flight.telemetry'].body
-    // 4.10: the user environment variable, inherited from a fully restarted launcher
-    expect(body).toContain('GRPC_CLIENT_SERVER_ENABLED=true')
-    expect(body).toMatch(/RSI Launcher/)
-    // 5.0: the USER.cfg line, and the unverified actions switch
-    expect(body).toContain('server.game.telemetry.enabled = 1')
-    expect(body).toContain('USER.cfg')
-    expect(body).toContain('server.game.telemetry.trigger.actions.enabled = 1 (unverified)')
+    expect(body).toContain('Options › Comms, FOIP, VR & Head Tracking')
+    expect(body).toContain('Game Telemetry to Yes')
+    expect(body).toContain('Game Telemetry Actions')
+    expect(HELP['flight.passphrase'].body).toContain('game profile')
+    expect(HELP['flight.lanTelemetry'].body).toContain('HTTPS only')
   })
 
   it('titles are uppercase', () => {

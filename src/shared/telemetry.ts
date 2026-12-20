@@ -44,6 +44,8 @@ export interface ShipFrame {
 
 export interface ActorView {
   locomotion: 'onFoot' | 'eva' | 'seated' | null
+  /** the player's crew station, only while seated */
+  crewRole: 'pilot' | 'gunner' | 'crew' | null
   /** health, oxygen, hunger and thirst are current / max, 0..1 */
   health: number | null
   oxygen: number | null
@@ -51,10 +53,10 @@ export interface ActorView {
   thirst: number | null
   bodyTemperature: number | null
   heartRate: number | null
-  /** the game's int32 intoxication level over an assumed maximum of 100 (INTOXICATION_MAX, R34; verify on 5.0), 0..1 */
+  /** the game's intoxication level (0 sober to 3 overdosed) over INTOXICATION_MAX, 0..1 */
   intoxication: number | null
   wallet: number | null
-  /** 0 or more on a 5.0 ActorState (one carrying location, player_name, tracked_contract or operator_mode); null on LIVE */
+  /** the game's crime stat, 0 or more; null without an ActorState */
   crimeStat: number | null
   outside: {
     temperature: number | null
@@ -64,6 +66,8 @@ export interface ActorView {
     pressure: number | null
   }
   jurisdiction: string | null
+  /** the innermost named place the game puts the player in (the local end of its star map hierarchy) */
+  place: string | null
   armistice: Tri
 }
 
@@ -75,12 +79,29 @@ export interface TelemetryFrame {
 }
 
 export type FlightState = 'off' | 'waiting' | 'connected' | 'schema-mismatch' | 'error'
+/** FlightStatus.error: no passphrase to send (none pasted, none in the game profile); nothing is dialled */
+export const NO_PASSPHRASE = 'NO PASSPHRASE'
+/** FlightStatus.error: the game refused the passphrase (wrong, or regenerated in the game) */
+export const WRONG_PASSPHRASE = 'WRONG PASSPHRASE'
+/** FlightStatus.error: the game has no passphrase yet (Game Telemetry was never turned on in its options) */
+export const GAME_HAS_NO_PASSPHRASE = 'GAME HAS NO PASSPHRASE YET'
 export interface FlightStatus {
   state: FlightState
   port: number | null
   build: string | null
   changed: string[]
   error: string | null
+}
+
+/**
+ * The telemetry passphrase BCA sends: `manual` (pasted in Settings › FLIGHT, stored encrypted on this PC), `profile` (read
+ * from the game profile of the Game.log's channel) or `none`. `profileMiss` says why the profile gave none; `unreadable`:
+ * a stored passphrase cannot be decrypted on this PC.
+ */
+export interface PassphraseView {
+  source: 'manual' | 'profile' | 'none'
+  profileMiss: 'no-profile' | 'missing' | 'invalid' | null
+  unreadable: boolean
 }
 
 /** What Game.log says about the current game session; every field starts unknown. */
@@ -100,6 +121,8 @@ export interface LogFlightState {
  */
 export interface FlightView {
   telemetry: FlightStatus
+  /** where the telemetry passphrase comes from (never the passphrase itself) */
+  passphrase: PassphraseView
   log: LogFlightState
   speeds: ShipSpeeds | null
   actions: FlightActions

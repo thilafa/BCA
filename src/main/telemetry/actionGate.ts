@@ -23,7 +23,7 @@ type Timer = ReturnType<typeof setTimeout>
 export interface ActionGateDeps {
   /** sends one TriggerGameAction; resolves to the status name without its prefix (`OK`, `RATE_LIMITED`…) or a transport failure */
   trigger(action: string, holdMs: number | null): Promise<string>
-  /** ListTriggerableActions: the action names the game offers, or null when it has none (LIVE 4.10) or the call failed */
+  /** ListTriggerableActions: the action names the game offers, or null when the call failed */
   listActions(): Promise<string[] | null>
   now(): number
   setTimer(fn: () => void, ms: number): Timer
