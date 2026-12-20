@@ -974,9 +974,9 @@ const PROFILE_MISS_TEXT: Record<NonNullable<PassphraseView['profileMiss']>, stri
 
 /** Where the passphrase comes from, said without the passphrase. */
 export function passphraseText(view: PassphraseView): string {
-  if (view.source === 'manual') return 'PASSPHRASE · SET IN BCA'
-  if (view.source === 'profile') return 'PASSPHRASE · FROM THE GAME PROFILE'
-  return `NO PASSPHRASE · ${view.profileMiss === null ? 'PASTE IT BELOW' : PROFILE_MISS_TEXT[view.profileMiss]}`
+  if (view.source === 'manual') return 'SET IN BCA'
+  if (view.source === 'profile') return 'FROM THE GAME PROFILE'
+  return `MISSING · ${view.profileMiss === null ? 'PASTE IT BELOW' : PROFILE_MISS_TEXT[view.profileMiss]}`
 }
 
 /**
@@ -1013,6 +1013,7 @@ function PassphraseRow({ view }: { view: PassphraseView }): React.JSX.Element {
             data-lpignore="true"
             data-1p-ignore="true"
             aria-label="Telemetry passphrase"
+            placeholder={view.source === 'none' ? 'PASTE THE GAME PASSPHRASE' : 'PASTE ONE TO OVERRIDE'}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />

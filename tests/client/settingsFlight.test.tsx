@@ -276,7 +276,7 @@ describe('Settings › FLIGHT actions', () => {
     const api = mock({ ...view(), passphrase: { source: 'none', profileMiss: 'missing', unreadable: false } })
     const { unmount } = render(<SettingsScreen />)
     const flight = screen.getByRole('region', { name: 'FLIGHT' })
-    expect(flight).toHaveTextContent('NO PASSPHRASE · THE GAME PROFILE HAS NO PASSPHRASE')
+    expect(flight).toHaveTextContent('MISSING · THE GAME PROFILE HAS NO PASSPHRASE')
     fireEvent.change(screen.getByLabelText('Telemetry passphrase'), { target: { value: '  my-pass  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'SET TELEMETRY PASSPHRASE' }))
     await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ setPassphrase: 'my-pass' }))
@@ -285,7 +285,7 @@ describe('Settings › FLIGHT actions', () => {
     unmount()
     mock({ ...view(), passphrase: { source: 'manual', profileMiss: null, unreadable: false } }, { local: false })
     render(<SettingsScreen />)
-    expect(screen.getByRole('region', { name: 'FLIGHT' })).toHaveTextContent('PASSPHRASE · SET IN BCA')
+    expect(screen.getByRole('region', { name: 'FLIGHT' })).toHaveTextContent('SET IN BCA')
     expect(screen.queryByLabelText('Telemetry passphrase')).toBeNull()
   })
 
