@@ -44,6 +44,8 @@ export interface ShipFrame {
 
 export interface ActorView {
   locomotion: 'onFoot' | 'eva' | 'seated' | null
+  /** the player's crew station, only while seated */
+  crewRole: 'pilot' | 'gunner' | 'crew' | null
   /** health, oxygen, hunger and thirst are current / max, 0..1 */
   health: number | null
   oxygen: number | null
@@ -64,6 +66,8 @@ export interface ActorView {
     pressure: number | null
   }
   jurisdiction: string | null
+  /** the innermost named place the game puts the player in (the local end of its star map hierarchy) */
+  place: string | null
   armistice: Tri
 }
 

@@ -81,4 +81,30 @@ describe('log pipeline: the departure card', () => {
     await settle()
     expect(store.state.departures).toBeUndefined()
   })
+
+  it('a place from the game telemetry moves START and asks about the stop left, like a log location', () => {
+    pipeline = start()
+    const later = new Date(Date.now() + 1000).toISOString()
+    pipeline.gameLocation('Everus Harbor', later)
+    expect(store.state.currentLocation).toBe(ref.locations.find((l) => l.name === 'Everus Harbor')!.id)
+    expect(store.state.currentLocationSet).toEqual({ origin: 'log', at: later })
+    expect(store.state.departures?.map((d) => d.place)).toEqual([TRESSLER])
+  })
+
+  it('after a quantum arrival asked about the stop, landing at the next place asks no second time', async () => {
+    pipeline = start()
+    appendFileSync(file, arrival(20) + '\n')
+    await until(() => (store.state.departures?.length ?? 0) > 0)
+    pipeline.gameLocation('Everus Harbor', new Date(Date.now() + 1000).toISOString())
+    expect(store.state.departures?.map((d) => d.place)).toEqual([TRESSLER])
+  })
+
+  it('a place the game names that BCA does not know, or a planet, changes nothing', () => {
+    pipeline = start()
+    const at = new Date(Date.now() + 1000).toISOString()
+    pipeline.gameLocation('Somewhere Unmapped', at)
+    pipeline.gameLocation('Hurston', at)
+    expect(store.state.currentLocation).toBe(TRESSLER)
+    expect(store.state.departures).toBeUndefined()
+  })
 })

@@ -48,6 +48,11 @@ export interface LogPipeline {
   readonly logFlight: LogFlightState
   /** Re-reads the whole log with a fresh (store-seeded) context, then keeps tailing with that context. */
   resync(): void
+  /**
+   * The game's telemetry put the player at a place (a station, city or outpost name as the game shows it): taken
+   * like a live log location line, so START, the arrival signal and the departure card follow it the same way.
+   */
+  gameLocation(name: string, at: string): void
   stop(): void
 }
 
@@ -60,7 +65,13 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
   if (path === null) {
     const status: LogStatus = { connected: false, path: null, error: LOG_NOT_FOUND }
     opts.onStatus?.(status)
-    return { status, logFlight: initialLogFlight(), resync() {}, stop() {} }
+    return {
+      status,
+      logFlight: initialLogFlight(),
+      resync() {},
+      gameLocation: (name, at) => void store.dispatchSettled([{ type: 'location.fromLog', origin: 'log', at, name }]),
+      stop() {}
+    }
   }
 
   const watcher = (opts.createWatcher ?? ((p: string) => new LogWatcher(p)))(path)
@@ -258,8 +269,18 @@ export function startLogPipeline(opts: LogPipelineOptions): LogPipeline {
     }
   }
 
+  const gameLocation = (name: string, at: string): void => {
+    const stateBefore = store.state
+    const planBefore = store.plan
+    const commands: Command[] = [{ type: 'location.fromLog', origin: 'log', at, name }]
+    store.dispatchSettled(commands)
+    liveLocations(commands)
+    departures(stateBefore, planBefore, false, commands, at)
+  }
+
   resync()
   return {
+    gameLocation,
     get status() {
       return status
     },

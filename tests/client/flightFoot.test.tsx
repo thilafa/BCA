@@ -24,6 +24,8 @@ const fullActor = (over: Partial<ActorView> = {}): ActorView => ({
   crimeStat: 0,
   outside: { temperature: 22.2, radiation: 0, breathable: true, gravity: 0.98, pressure: 1.01 },
   jurisdiction: 'Hurston Dynamics',
+  place: null,
+  crewRole: null,
   armistice: true,
   ...over
 })

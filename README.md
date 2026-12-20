@@ -269,6 +269,13 @@ refused passphrase, so it cannot lock the game's service), **GAME HAS NO PASSPHR
 in the game) or **WAITING FOR THE GAME**. Leave the game's **Local Services Access** option on **Local Only**: BCA
 connects only to `127.0.0.1`.
 
+**Ship and position from the game.** While telemetry is connected, BCA also fills in two things you would
+otherwise set by hand. When you sit in the pilot seat of a cargo ship BCA knows, it becomes the current ship (only
+while no box is placed in the hold, since switching ship clears placements). When you are on foot, or in a landed
+ship, at a station, city or outpost BCA knows, it becomes your position (START on the ROUTE screen), and the stop you
+left gets its **YOU LEFT** card as with a `Game.log` location. A reading counts once it has held for 5 seconds. You
+can still change either by hand; the game's next change wins again.
+
 **On a second screen.** The HUD readings go to your second screens only when you turn on **Settings › FLIGHT › SHOW
 TELEMETRY ON SECOND SCREENS** (PC only, off by default), and only to screens connected over HTTPS. Otherwise a
 second screen shows the FLIGHT tab without readings. Your telemetry never leaves your own devices.

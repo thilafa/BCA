@@ -44,6 +44,8 @@ const full: ActorView = {
   crimeStat: 0,
   outside: { temperature: 22, radiation: 0, breathable: true, gravity: 1, pressure: 1 },
   jurisdiction: 'Hurston Dynamics',
+  place: null,
+  crewRole: null,
   armistice: true
 }
 const onFoot: HudFrame = { ship: null, actor: full }

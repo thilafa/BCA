@@ -45,6 +45,12 @@ const LOCOMOTION = {
   ACTOR_LOCOMOTION_STATE_SEATED: 'seated'
 } as const
 
+const CREW_ROLE = {
+  ACTOR_CREW_ROLE_PILOT: 'pilot',
+  ACTOR_CREW_ROLE_GUNNER: 'gunner',
+  ACTOR_CREW_ROLE_CREW: 'crew'
+} as const
+
 /**
  * The message types whose fields `normalise` reads. Only these can make a reading unavailable, so only these are
  * reported as changed: an unknown field in any other message (the response wrapper, debug info, weapons…) changes no
@@ -239,6 +245,13 @@ class Reader {
     return text(this.own(p, 'LocationName')?.display_name)
   }
 
+  /** the local end of the star map hierarchy (outermost first): a station, city or outpost, or a body when that is all */
+  private innermost(location: Obj | undefined): string | null {
+    const hierarchy = location?.hierarchy
+    if (!Array.isArray(hierarchy) || hierarchy.length === 0) return null
+    return this.place(hierarchy[hierarchy.length - 1] as Obj)
+  }
+
   actor(actor: Obj): ActorView {
     const vitals = this.own(sub(actor, 'vitals'), 'ActorVitals')
     const state = this.own(sub(actor, 'state'), 'ActorState')
@@ -247,6 +260,7 @@ class Reader {
     const body = this.own(sub(vitals, 'body_temperature'), 'Gauge')
     return {
       locomotion: lookup(LOCOMOTION, state?.locomotion),
+      crewRole: lookup(CREW_ROLE, state?.crew_role),
       health: this.ratio(sub(vitals, 'health')),
       oxygen: this.ratio(sub(vitals, 'oxygen')),
       hunger: this.ratio(sub(vitals, 'hunger')),
@@ -264,6 +278,7 @@ class Reader {
         pressure: this.num(vitals, 'pressure')
       },
       jurisdiction: this.place(sub(location, 'jurisdiction')),
+      place: this.innermost(location),
       armistice: location ? Boolean(location.armistice_zone) : null
     }
   }

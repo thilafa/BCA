@@ -42,8 +42,9 @@ import { createActionGate } from './telemetry/actionGate'
 import { createActionWiring } from './telemetry/actionWiring'
 import { listTriggerableActions, triggerGameAction } from './telemetry/gameActions'
 import { channelRootOf, createPassphraseSource } from './telemetry/passphrase'
+import { createGameFacts } from '../core/telemetry/gameFacts'
 import type { FlightSound } from '../shared/protocol'
-import type { FlightView, HudFrame, LogFlightState } from '../shared/telemetry'
+import type { FlightView, HudFrame, LogFlightState, TelemetryFrame } from '../shared/telemetry'
 import { resourcePath } from './resources'
 import { loadNotices } from './notices'
 import { createDeviceStore } from './deviceStore'
@@ -278,9 +279,25 @@ async function main(): Promise<void> {
     onWarning: () => flightSound('warning'),
     onError: logError('asking the game for its actions failed')
   })
+  // what the owner would otherwise enter by hand: the cargo ship they pilot and the place they are at, once each holds
+  const facts = createGameFacts(ref)
+  const gameFacts = (frame: TelemetryFrame): void => {
+    try {
+      const { ship, place } = facts.frame(frame, Date.now())
+      // switching ship clears the hold's placements: only when nothing is placed on the ship BCA has now
+      const state = store.state
+      if (ship !== null && ship !== state.shipName && (state.shipName === null || Object.keys(state.boxPlacements).length === 0)) {
+        store.dispatchSettled([{ type: 'ship.select', origin: 'log', name: ship }])
+      }
+      if (place !== null) pipeline?.gameLocation(place, new Date().toISOString())
+    } catch (e) {
+      logError('taking the ship or place from the telemetry failed')(e)
+    }
+  }
   const telemetry = createTelemetryReader({
     passphrase: () => passphrase.current(),
     onFrame: (frame) => {
+      gameFacts(frame)
       live.frame(frame)
       const shown = live.current()
       actionWiring.frame(shown)
@@ -288,6 +305,7 @@ async function main(): Promise<void> {
       server?.telemetryFrame()
     },
     onStatus: (status) => {
+      if (status.state !== 'connected' && status.state !== 'schema-mismatch') facts.reset()
       live.status(status.state)
       actionWiring.status(status.state)
       speedsChanged() // a dropped stream loses the telemetry ship: the log's ship, or none, goes with the status

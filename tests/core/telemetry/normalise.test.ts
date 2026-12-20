@@ -200,7 +200,7 @@ describe('normalise', () => {
       })
     )
     expect(f.ship).toBeNull()
-    expect(f.actor).toMatchObject({ health: null, oxygen: 0.8, locomotion: 'onFoot', wallet: 1284500, armistice: null, jurisdiction: null })
+    expect(f.actor).toMatchObject({ health: null, oxygen: 0.8, locomotion: 'onFoot', crewRole: null, wallet: 1284500, armistice: null, jurisdiction: null, place: null })
   })
 
   it('clamps vitals and maps the rest of the actor', () => {
@@ -218,8 +218,17 @@ describe('normalise', () => {
           },
           state: {
             locomotion: 'ACTOR_LOCOMOTION_STATE_SEATED',
+            crew_role: 'ACTOR_CREW_ROLE_PILOT',
             crime_stat: 2,
-            location: { jurisdiction: { id: 'u', display_name: 'United Empire of Earth' }, armistice_zone: true }
+            location: {
+              hierarchy: [
+                { id: 'stanton', display_name: 'Stanton' },
+                { id: 'hurston', display_name: 'Hurston' },
+                { id: 'lorville', display_name: 'Lorville' }
+              ],
+              jurisdiction: { id: 'u', display_name: 'United Empire of Earth' },
+              armistice_zone: true
+            }
           },
           environment: { external_temperature: 21, ambient_radiation_rate: 0.1, breathable_atmosphere: true }
         }
@@ -227,6 +236,7 @@ describe('normalise', () => {
     )
     expect(f.actor).toEqual({
       locomotion: 'seated',
+      crewRole: 'pilot',
       health: null,
       oxygen: null,
       hunger: 1,
@@ -238,6 +248,7 @@ describe('normalise', () => {
       crimeStat: 2,
       outside: { temperature: 21, radiation: 0.1, breathable: true, gravity: 9.5, pressure: 101 },
       jurisdiction: 'United Empire of Earth',
+      place: 'Lorville',
       armistice: true
     })
   })

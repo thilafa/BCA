@@ -91,6 +91,8 @@ const seated: ActorView = {
   crimeStat: 0,
   outside: { temperature: -41, radiation: 0, breathable: false, gravity: 0, pressure: 0 },
   jurisdiction: 'Crusader',
+  place: null,
+  crewRole: 'pilot',
   armistice: false
 }
 
@@ -108,6 +110,8 @@ export const ON_FOOT: ActorView = {
   crimeStat: 0,
   outside: { temperature: 22, radiation: 0, breathable: true, gravity: 1, pressure: 1 },
   jurisdiction: 'Hurston Dynamics',
+  place: 'Lorville',
+  crewRole: null,
   armistice: true
 }
 
