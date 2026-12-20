@@ -1,7 +1,8 @@
 # Releasing BCA
 
 BCA ships as an unsigned, per-user Windows x64 installer (`BCA-Setup-<version>.exe`) attached to a GitHub
-Release of `thilafa/BCA`. A release is made by pushing a version tag; the workflow does the rest.
+Release of `thilafa/BCA`. A release is made by merging a version bump to `main` (the workflow tags it) or by pushing a
+version tag; the workflow does the rest.
 
 ## Steps
 
@@ -14,8 +15,11 @@ Release of `thilafa/BCA`. A release is made by pushing a version tag; the workfl
    the release was checked against, that BCA is unofficial and independent of RSI and Cloud Imperium Games, what the
    telemetry feature does with the player's data (README § Privacy and security) and where to ask for support.
 1. Set the new version in `package.json` (and `package-lock.json`), for example `npm version 0.2.0 --no-git-tag-version`.
-2. Commit it and merge to the branch you release from.
-3. Tag that commit and push the tag:
+2. Commit it and merge it to `main`. The release workflow sees `package.json` change on `main`, creates the tag
+   `v<version>` on that commit when it does not exist yet, and releases it in the same run. No one has to push a tag,
+   so a session that may push branches but not tags (Claude on the web) can release too.
+3. Or tag a commit yourself and push the tag (the workflow then releases that tag; a bump on `main` whose tag already
+   exists releases nothing):
    ```
    git tag v0.2.0
    git push origin v0.2.0
@@ -24,7 +28,11 @@ Release of `thilafa/BCA`. A release is made by pushing a version tag; the workfl
 
 ## What the workflow does
 
-`.github/workflows/release.yml` runs on every pushed `v*` tag, on `windows-latest` with Node 24:
+`.github/workflows/release.yml` runs on every pushed `v*` tag and on every push to `main` that changes `package.json`.
+Its `tag` job (Ubuntu) picks the tag: the pushed one, or for a `main` push `v<package.json version>`, which it creates
+and pushes with `GITHUB_TOKEN` when it is new (when it already exists, nothing is released). A tag pushed with
+`GITHUB_TOKEN` starts no other workflow run, so a release never runs twice. The `release` job then checks out that tag,
+on `windows-latest` with Node 24:
 
 1. `npm ci`
 2. checks the tag matches the `package.json` version
