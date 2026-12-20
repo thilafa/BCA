@@ -19,6 +19,7 @@ import type { HelpId } from '../help/helpText'
 import type { SettingsSection } from '../guide/guideModel'
 import type { ActionLogEntry, FlightSkin, LogFlightState, PassphraseView } from '@shared/telemetry'
 import { telemetryStateText } from '../flight/statusText'
+import { useLayout, writeLayout, type FlightLayout } from '../flight/mfdPrefs'
 import { readLocalSound, writeLocalSound } from '../flight/sound'
 
 const LOG_CONFIRM_LABELS: { id: LogConfirmMode; label: string }[] = [
@@ -854,10 +855,16 @@ const FLIGHT_SKIN_LABELS: ReadonlyArray<{ id: FlightSkin; label: string }> = [
   { id: 'tiles', label: 'TILES' }
 ]
 
+/** the FLIGHT tab's two layouts; each screen keeps its own choice (owner, 2026-12-20) */
+const FLIGHT_LAYOUT_LABELS: ReadonlyArray<{ id: FlightLayout; label: string }> = [
+  { id: 'panels', label: 'PANELS' },
+  { id: 'mfd', label: 'MFD' }
+]
+
 /**
  * Flight data: the game telemetry on/off (this PC only) and its state, the FLIGHT SKIN (shared by every client, so a
  * tablet may change it too, D1), and what Game.log says. The toggle and the skin pair each run their own request,
- * so a refused skin shows under the pair, not under the toggle.
+ * so a refused skin shows under the pair, not under the toggle. FLIGHT LAYOUT (PANELS or MFD) is kept on this screen only.
  */
 function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.Element {
   const { updateSettings, local, flight } = useBca()
@@ -867,6 +874,7 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
   const skin = useAction()
   const sounds = useAction()
   const [localSound, setLocalSound] = useState(readLocalSound)
+  const layout = useLayout()
   const on = settings.flight.telemetry
   const allowOn = settings.flight.allowActions
   const lanOn = settings.flight.lanTelemetry
@@ -916,7 +924,15 @@ function FlightSection({ settings }: { settings: PublicSettings }): React.JSX.El
       </Tip>
       <InlineError text={lan.error} />
       {!local && <p className="label">{CHANGE_ON_PC}</p>}
-      <h3 className="label">FLIGHT SKIN</h3>
+      <h3 className="label">FLIGHT LAYOUT · THIS SCREEN</h3>
+      <div className="segmented" role="group" aria-label="Flight layout on this screen">
+        {FLIGHT_LAYOUT_LABELS.map((k) => (
+          <button key={k.id} type="button" className="touch-target" aria-pressed={layout === k.id} onClick={() => writeLayout(k.id)}>
+            {k.label}
+          </button>
+        ))}
+      </div>
+      <h3 className="label">FLIGHT SKIN{layout === 'mfd' ? ' · PANELS ONLY' : ''}</h3>
       <div className="segmented" role="group" aria-label="Flight skin">
         {FLIGHT_SKIN_LABELS.map((k) => (
           <button key={k.id} type="button" className="touch-target" aria-pressed={settings.flight.skin === k.id} disabled={skin.busy} onClick={() => void skin.run(() => updateSettings({ flight: { skin: k.id } }))}>

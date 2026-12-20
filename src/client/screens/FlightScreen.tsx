@@ -6,10 +6,12 @@ import { CONTEXT_HOLD_MS, initialContext, stepContext, type ContextState } from 
 import type { FlightContext, HudFrame } from '@shared/telemetry'
 import { useBca } from '../BcaProvider'
 import { FootView } from '../components/flight/FootView'
+import { MfdLayout } from '../components/mfd/MfdView'
 import { ShipView } from '../components/flight/ShipView'
+import { useLayout } from '../flight/mfdPrefs'
 import { flightSound, readLocalSound } from '../flight/sound'
-import { telemetryStateText } from '../flight/statusText'
-import { useTelemetryFrame, useTelemetrySelector, useTelemetrySubscription } from '../flight/useTelemetry'
+import { useStripInfo } from '../flight/useStripInfo'
+import { useTelemetryFrame, useTelemetrySubscription } from '../flight/useTelemetry'
 import { viewLabel } from '../nav/nav'
 import { ViewStrip } from '../nav/ViewStrip'
 
@@ -109,12 +111,15 @@ export function FlightScreen({ pin = null, navKey, context: pinned = null, onCon
   const context = useFlightContext(pin, onContext ? { pinned, onPress: onContext } : null)
   useEffect(() => onShown?.(context.shown), [context.shown, onShown])
   const stage = useStageScale()
+  const layout = useLayout()
   const sounds = bca.settings?.flight.sounds !== false
   // a tablet with LOCAL SOUND on makes its player when the tab opens, so its first press is not silent (the
   // sample is loaded and the unlock listeners are on before it); the PC's is made by the connection
   useEffect(() => {
     if (!bca.local && sounds && readLocalSound()) flightSound()
   }, [bca.local, sounds])
+  // the MFD layout, chosen on this device in Settings › FLIGHT (spec 2026-12-20); PANELS below is unchanged
+  if (layout === 'mfd') return <MfdLayout navKey={navKey} context={context.shown} />
   return (
     <div className="flight" data-skin={skin} data-ctx={context.shown}>
       <Strip navKey={navKey} context={context.shown} onContext={context.press} inset={stage.inset} />
@@ -143,21 +148,7 @@ function Strip({
   onContext: (c: FlightContext) => void
   inset: number
 }): React.JSX.Element {
-  const { plan, locations, flight, settings, local } = useBca()
-  const next = plan?.nextStop ?? null
-  const nextName = next ? (locations.find((l) => l.id === next.locationId)?.name ?? next.locationId) : null
-  const shipName = useTelemetrySelector((f) => f?.ship?.name ?? null)
-  // the ship's name from the game, else the class Game.log saw (D6)
-  const ship = shipName ?? flight?.log.shipClass ?? null
-  // a second screen gets the readings only when the owner shares them, and only over HTTPS (server.ts hudAllowed)
-  const notShared = !local && settings?.flight.telemetry === true && (!settings.flight.lanTelemetry || window.location.protocol !== 'https:')
-  const state = notShared
-    ? settings.flight.lanTelemetry
-      ? 'TELEMETRY NEEDS HTTPS ON THIS SCREEN'
-      : 'TELEMETRY NOT SHARED WITH SECOND SCREENS · SETTINGS › FLIGHT ON THE PC'
-    : settings?.flight.telemetry && flight && flight.telemetry.state !== 'connected'
-      ? telemetryStateText(flight.telemetry)
-      : null
+  const { nextName, ship, state } = useStripInfo()
   return (
     <ViewStrip navKey={navKey} label={viewLabel('hud', context)} style={{ marginLeft: inset, marginRight: inset }} stripClassName="strip">
       <span>NEXT STOP</span>
