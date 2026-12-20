@@ -7,6 +7,7 @@ import type { ActionLogEntry, FlightStatus, FlightView, LogFlightState } from '@
 import { initialLogFlight } from '../../src/core/log/flightLog'
 import { SettingsScreen } from '../../src/client/screens/SettingsScreen'
 import { useBca } from '../../src/client/BcaProvider'
+import { LAYOUT_KEY } from '../../src/client/flight/mfdPrefs'
 import { LOCAL_SOUND_KEY, readLocalSound } from '../../src/client/flight/sound'
 import { bcaApi, NO_FLIGHT_ACTIONS, OVERLAY_SETTINGS } from './bcaFixtures'
 
@@ -172,6 +173,19 @@ describe('Settings › FLIGHT sounds', () => {
     render(<SettingsScreen />)
     fireEvent.click(screen.getByRole('button', { name: 'FLIGHT SOUNDS · ON' }))
     expect(await within(screen.getByRole('region', { name: 'FLIGHT' })).findByRole('alert')).toHaveTextContent('SOUNDS REFUSED')
+  })
+
+  it('FLIGHT LAYOUT: PANELS by default, MFD kept by this browser only (no setting is sent)', () => {
+    localStorage.removeItem(LAYOUT_KEY)
+    const api = mock(view(), { local: false })
+    render(<SettingsScreen />)
+    const group = screen.getByRole('group', { name: 'Flight layout on this screen' })
+    expect(within(group).getByRole('button', { name: 'PANELS' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(group).getByRole('button', { name: 'MFD' }))
+    expect(within(group).getByRole('button', { name: 'MFD' })).toHaveAttribute('aria-pressed', 'true')
+    expect(localStorage.getItem(LAYOUT_KEY)).toBe('mfd')
+    expect(api.updateSettings).not.toHaveBeenCalled()
+    localStorage.removeItem(LAYOUT_KEY)
   })
 
   it('the PC has no LOCAL SOUND switch (main plays every sound there)', () => {

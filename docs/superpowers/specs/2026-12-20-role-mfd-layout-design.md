@@ -1,6 +1,6 @@
 # Role MFD layout for the FLIGHT tab — design (2026-12-20)
 
-Status: plan for the owner's review. Nothing is built yet. Each rule is tagged **[owner]** (the owner decided it) or
+Status: built (branch claude/project-thread-nbyht2); open questions 1–4 follow the defaults below until the owner says otherwise. Each rule is tagged **[owner]** (the owner decided it) or
 **[call]** (the builder's call, open to correction).
 
 Reference material:
@@ -42,13 +42,13 @@ physical switches), and wants **both** in BCA with a switch in Settings: each wo
 
 ## 3. The setting
 
-- `settings.flight.layout: 'panels' | 'mfd'`, default `'panels'`, validated in `src/main/settings.ts` like `skin`.
-  [call]
-- Settings › FLIGHT gets a **FLIGHT LAYOUT** pair, PANELS | MFD, beside FLIGHT SKIN. The skin applies to PANELS only;
-  the MFD has one look (the mockup's). [call]
-- Scope (shared by every screen, like the skin, or per device): **open question, §8 Q5.**
-- The VIEW (tablet MFD + CONSOLE / MFD, phone MFD / CONSOLE) and the ROLE are per device, kept in the browser's
-  storage, like LOCAL SOUND. [owner: "saved per device kind"]
+- **FLIGHT LAYOUT · THIS SCREEN**, PANELS | MFD, in Settings › FLIGHT beside FLIGHT SKIN. Kept per device in the
+  browser's storage (`bca.flightLayout`), like LOCAL SOUND: the PC may stay on PANELS while the tablet runs the MFD.
+  PANELS is the default. [owner, 2026-12-20: "por aparelho"]
+- The skin applies to PANELS only (its heading says so while MFD is chosen); the MFD has one look, the mockup's. [call]
+- The VIEW (tablet MFD + CONSOLE / MFD, phone MFD / CONSOLE) and the ROLE are per device too. A landscape screen gets
+  the tablet views, a portrait one the phone views. [owner: "saved per device kind"; call for the orientation rule]
+- A role tab pins nothing: the SHIP / ON FOOT context stays automatic. [call]
 
 ## 4. Structure
 
@@ -86,7 +86,7 @@ The game will not align quantum in SCM. When a quantum destination is set and th
 - Component: every role × page renders in each view; a press on an R key calls `useControl().press` once; EJECT /
   EXIT absent from the MFD in every view; the cover must be opened before its key works; the setting switches layouts
   and PANELS renders as before.
-- Settings: `layout` validated and defaulted; old settings files load as `'panels'`.
+- Settings: the FLIGHT LAYOUT pair writes this browser's choice and sends no setting.
 - The whole existing suite passes, plus typecheck. [owner: every test must pass]
 - An overlap audit in the browser (Playwright) over every page in every view, like the mockup's `__checkAll()`, with
   screenshots for the owner.
@@ -104,5 +104,4 @@ From the mockup:
 
 New:
 
-5. Is the PANELS / MFD choice one setting for every screen (like FLIGHT SKIN), or per device (the PC on PANELS, the
-   tablet on MFD)? Default proposed: per device.
+5. ~~Is the PANELS / MFD choice one setting for every screen, or per device?~~ Per device (owner, 2026-12-20).
